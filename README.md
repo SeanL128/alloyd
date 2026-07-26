@@ -12,7 +12,7 @@
 
 ## Why
 
-I built Alloy'd because I pay for two AI subscriptions, Claude and ChatGPT, and I kept burning through one plan's usage window while the other sat mostly idle. Alloy'd is a router that both Claude Code and Codex are made ambiently aware of, so that substantial work units get dispatched to whichever side has the headroom, through the official `claude -p` and `codex exec` interfaces, on subscription auth only. It is important to understand that this is load-balancing rather than extra capacity: each provider still meters and enforces its own limits, and total compute may even rise slightly by design (see the [Disclaimer](#disclaimer)).
+I built Alloy'd because I pay for two AI subscriptions, Claude and ChatGPT, and I kept burning through one plan's usage window while the other sat mostly idle. Alloy'd is a router that both Claude Code and Codex are made ambiently aware of, so that a substantial work unit can be dispatched to whichever side has the headroom, through the official `claude -p` and `codex exec` interfaces, on subscription auth only. It is important to understand that this is load-balancing rather than extra capacity: each provider still meters and enforces its own limits, and total compute may even rise slightly by design (see the [Disclaimer](#disclaimer)).
 
 ## Features
 
@@ -20,7 +20,8 @@ I built Alloy'd because I pay for two AI subscriptions, Claude and ChatGPT, and 
 - **Cross-vendor failover bands** — every role's model belongs to an equivalence band (frontier, value, cheap), so failing over to the other vendor substitutes an equal-caliber model rather than a random one.
 - **Official interfaces only** — dispatches through `claude -p` and `codex exec` in your real environment, and refuses to run at all if either CLI is missing or would silently fall back to API-key billing.
 - **MCP dispatch tool** — one stdio MCP server that both Claude Code and Codex register, so whichever CLI is driving can route work as a tool call instead of following prose instructions.
-- **Symmetric enforcement hooks** — a PreToolUse hook on each side blocks direct `claude -p` / `codex exec` shell-outs, keeping substantial work on the routed path.
+- **Symmetric enforcement hooks** — a PreToolUse hook on each side blocks direct `claude -p` / `codex exec` shell-outs, so dispatched work stays on the routed path.
+- **A rule that leaves room for subagents** — the ambient rule tells each CLI *when* dispatching beats keeping the work in-session (your meter is the constraint, and a brief can fully specify the job) rather than routing everything by default.
 - **One command line** — `alloyd` reports which CLI should drive your session, `alloyd dispatch` routes a single work unit, and `alloyd setup` wires up both vendors.
 
 ## Quick start

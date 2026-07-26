@@ -166,15 +166,22 @@ stay-with-warn rather than a failed dispatch.
   pre-labeling it — mitigated by the router accepting task text and suggesting a
   role.
 
-### Inline-vs-dispatch rule
-- **What:** *Do lightweight coordination/planning inline; dispatch every
-  substantial work unit through the router to a subagent / headless call.*
-- **Why:** Load only spreads at a **dispatch boundary**. Inline work already
-  burned the driver's meter and spread nothing. This makes routing actually
-  reduce meter pressure, and gives a floor so the router doesn't fire on one-line
-  edits where dispatch overhead would exceed the work.
-- **Tradeoff:** Requires a well-formed task brief per dispatch; routing
-  quality largely depends on whether these briefs carry enough context.
+### Dispatch-vs-keep rule
+- **What:** *Do lightweight coordination/planning inline. Route a substantial
+  work unit through the router when the driver's meter is the constraint and a
+  self-contained brief can fully specify the work; keep it on the driver's side
+  (inline, or a subagent where the CLI has them) when "good" is more than the
+  acceptance criteria can state.*
+- **Why:** Load only spreads at a **dispatch boundary** — everything kept on
+  the driver's side burns the driver's meter. But a brief is a lossy channel: work whose
+  quality bar can't be written down comes back passing every stated criterion
+  and still wrong, and the rewrite costs more than dispatch saved. The rule also
+  gives a floor so the router doesn't fire on one-line edits where dispatch
+  overhead would exceed the work.
+- **Tradeoff:** The model judges brief-completeness on the fly, so meter spread
+  is no longer guaranteed for every substantial unit — the earlier
+  "dispatch everything" rule bought spread at the cost of quality on work
+  acceptance criteria can't capture.
 
 ### MCP server as the primary surface
 - **What:** One MCP server both vendors register; CLI wrapper is secondary.
