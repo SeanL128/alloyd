@@ -6,7 +6,7 @@
 
 ![version](https://img.shields.io/badge/version-0.1.0-blue?style=flat-square) ![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-d97757?style=flat-square) ![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
 
-[Learn more →](https://seanlindsay.xyz/alloyd) · [Install](#quick-start) · [Roadmap](#roadmap)
+[Learn more →](https://seanlindsay.dev/alloyd) · [Install](#quick-start) · [Roadmap](#roadmap)
 
 </div>
 
@@ -80,6 +80,6 @@ Alloy'd is an independent project with no affiliation with, or endorsement by, A
 
 <div align="center">
 
-Built by Sean Lindsay · [seanlindsay.xyz](https://seanlindsay.xyz)
+Built by Sean Lindsay · [seanlindsay.dev](https://seanlindsay.dev)
 
 </div>
