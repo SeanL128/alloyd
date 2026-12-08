@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claudeHeld, deliverableJobs } from "./agent-job.ts";
+import { claudeHeld, deliverableJobs, sessionJobs } from "./agent-job.ts";
 import { jobsDir, readJob, writeJob, type JobRecord } from "./jobs.ts";
 import type { VendorUsage } from "./usage.ts";
 
@@ -101,4 +101,22 @@ test("a worktree job's fallback re-runs in its worktree", () => {
   writeFileSync(specFile, JSON.stringify({ call: { subagentType: "grunt", prompt: "p", cwd: dir, isolation: "worktree" } }));
   record("e1", { status: "failed", fallbackOk: true, specFile, worktree: { path: "/wt/e1", branch: "alloyd/e1" } });
   assert.equal(deliverableJobs("s1", { usage: usage(10), holdPercent: 95 }).deliver[0]?.fallback?.cwd, "/wt/e1");
+});
+
+test("sessionJobs lists this session's agent jobs, active and finished, with dead runners as lost", () => {
+  const t = Date.now();
+  record("c1", { status: "running", pid: process.pid, startedAt: t - 3000, description: "rename x" });
+  record("c2", { status: "starting", startedAt: t - 2000, launchedAt: t - 2000 });
+  record("c3", { status: "running", pid: 2 ** 22 + 12345, startedAt: t - 1000 });
+  record("c4", { status: "done", startedAt: t, endedAt: t + 500, delivered: true });
+  record("c5", { session: "other" });
+  record("c6", { source: "mcp", session: undefined });
+
+  const jobs = sessionJobs("s1");
+  assert.deepEqual(jobs.map((j) => [j.id, j.status]), [["c1", "running"], ["c2", "running"], ["c3", "lost"], ["c4", "done"]]);
+  assert.deepEqual(jobs[0], { id: "c1", subagentType: "grunt", description: "rename x", vendor: "codex", model: "gpt-6.1-terra", effort: "medium", status: "running", startedAt: t - 3000, cwd: dir });
+  assert.equal(jobs[1]!.endedAt, undefined);
+  assert.equal(typeof jobs[2]!.endedAt, "number", "a lost job carries the time it was found lost");
+  assert.equal(jobs[3]!.endedAt, t + 500);
+  assert.equal(readJob("c3")?.status, "lost", "the reconcile is written back, as the watcher does");
 });

@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-08
+
+### Added
+- `$.alloyd.jobs()`: the Agent calls alloyd routed in this session, running and finished (id, subagentType, description, vendor, model, effort, status, startedAt, endedAt, cwd). A job whose runner died reads `lost`. Cached about 10 s, dropped at each launch. MCP dispatch jobs carry no session id and are not listed. The `AlloydJob` type is in `types/index.d.ts`.
+
+### Fixed
+- A killed pre-review check now reads "no exit code: killed or failed to start" in the reviewer prompt and report, not "exit null".
+- The first line of a diff stat keeps its leading space.
+
+### Docs
+- A `Verify:` line holds the command alone; alloyd runs the whole line in a shell, so prose after it breaks the run.
+- Failure modes note that verify runs in the host shell, outside the vendor sandbox.
+
 ## [0.3.0] - 2026-12-08
 
 ### Added

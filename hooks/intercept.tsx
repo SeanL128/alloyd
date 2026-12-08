@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, ProcessRunInit, ProcessRunResult, Register, Timer } from 'claude-code'
-import type { Alloyd, AlloydCall, AlloydUsage, AlloydVendorUsage } from '../types'
+import type { Alloyd, AlloydCall, AlloydJob, AlloydUsage, AlloydVendorUsage } from '../types'
 import { register as registerUsageWriter } from './usage-writer'
 
 // Interception of Claude's Agent tool calls (pass B: decisions 1-2, R2-2..R2-16,
@@ -63,6 +63,17 @@ async function usageNow(run: Run, root: string, probe = false): Promise<AlloydUs
   if (!probe && usageCache && Date.now() - usageCache.at < CACHE_MS) return usageCache.value
   const value = (await cli(run, root, probe ? ['usage', '--probe'] : ['usage'], { timeoutMs: probe ? PROBE_TIMEOUT_MS : 30_000 })) as AlloydUsage
   usageCache = { at: Date.now(), value }
+  return value
+}
+
+// Cached per session like usage(): modboard calls this on every band redraw.
+// A launch from this module drops the cache, so a new job shows at once.
+let jobsCache: { at: number; session: string; value: AlloydJob[] } | undefined
+
+export async function jobsNow(run: Run, root: string, session: string): Promise<AlloydJob[]> {
+  if (jobsCache && jobsCache.session === session && Date.now() - jobsCache.at < CACHE_MS) return jobsCache.value
+  const value = (await cli(run, root, ['session-jobs', session])) as AlloydJob[]
+  jobsCache = { at: Date.now(), session, value }
   return value
 }
 
@@ -256,6 +267,7 @@ export const register: Register = (on, options) => {
       usage: () => usageNow((argv, init) => beneath.process.run(argv, init), beneath.plugin.root),
       wouldRoute: async call =>
         wouldRoute((argv, init) => beneath.process.run(argv, init), beneath.plugin.root, await beneath.session.cwd(), await beneath.session.id(), call),
+      jobs: async () => jobsNow((argv, init) => beneath.process.run(argv, init), beneath.plugin.root, await beneath.session.id()),
     }
     return { ...beneath, alloyd }
   })
@@ -323,6 +335,7 @@ export const register: Register = (on, options) => {
       // From here on nothing may throw or call next: Codex is already running.
       launches += 1
       pending = true
+      jobsCache = undefined
       try {
         arm($)
       } catch {

@@ -7,7 +7,7 @@
 
 **A local router that spreads one coding workload across your own Claude and ChatGPT subscriptions, while each provider continues to meter and enforce its own limits.**
 
-![version](https://img.shields.io/badge/version-0.3.0-blue?style=flat-square) ![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-d97757?style=flat-square) ![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
+![version](https://img.shields.io/badge/version-0.3.1-blue?style=flat-square) ![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-d97757?style=flat-square) ![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
 
 [Learn more →](https://seanlindsay.dev/alloyd) · [Install](#quick-start) · [Roadmap](#roadmap)
 

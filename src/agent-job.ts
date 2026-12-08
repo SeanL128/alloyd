@@ -5,7 +5,7 @@ import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildArgv, resolveRoute, settings, substitute, type Route, type RouterConfig } from "./config.ts";
 import { activeJobs, alloydHome, createJob, isCancelled, isDelivered, listJobs, processStart, readJob, releaseSlot, removeWorktree, reserveSlot, updateJob, newJobId, type JobRecord } from "./jobs.ts";
-import { capOutput, countShellCommands, executeDispatch, extractFileChanges, git, loadConfig, readUsageNow, runVerify, snapshotTree, type Usage } from "./pipeline.ts";
+import { capOutput, countShellCommands, executeDispatch, exitText, extractFileChanges, git, loadConfig, readUsageNow, runVerify, snapshotTree, type Usage } from "./pipeline.ts";
 import { buildGroundingPack } from "./grounding.ts";
 import { verifyVendor } from "./preflight.ts";
 import { known, maxUsed, type VendorUsage } from "./usage.ts";
@@ -290,7 +290,7 @@ export async function runAgentJob(id: string): Promise<void> {
   if (!spec.write) {
     if (spec.verify) {
       preVerify = await runVerify(spec.verify, spec.runCwd, { onSpawn: (pid) => (vendor = pid) });
-      prompt += `\n\n---\nTests were already run by alloyd; output below. Do not run commands that write.\n$ ${spec.verify}  (exit ${preVerify.exitCode})\n${capOutput(preVerify.output)}`;
+      prompt += `\n\n---\nTests were already run by alloyd; output below. Do not run commands that write.\n$ ${spec.verify}  (${exitText(preVerify.exitCode)})\n${capOutput(preVerify.output)}`;
     } else {
       prompt += "\n\n---\nNo tests were run (the brief had no Verify line). Do not run commands that write.";
     }
@@ -338,7 +338,7 @@ export async function runAgentJob(id: string): Promise<void> {
       sections.push(`## Verify (re-run by alloyd)\n$ ${spec.verify}  (exit ${run.exitCode})\n\n${capOutput(run.output)}`);
     } else if (preVerify && spec.verify) {
       verify = { command: spec.verify, exitCode: preVerify.exitCode };
-      sections.push(`## Verify (run by alloyd before the review)\n$ ${spec.verify}  (exit ${preVerify.exitCode})\n\n${capOutput(preVerify.output)}`);
+      sections.push(`## Verify (run by alloyd before the review)\n$ ${spec.verify}  (${exitText(preVerify.exitCode)})\n\n${capOutput(preVerify.output)}`);
     } else {
       verify = { command: "", exitCode: null, skipped: "no Verify line: no tests run" };
     }
@@ -418,6 +418,43 @@ export type DeliveryItem = {
   // the watcher re-runs the call on Claude unless `held` says why not.
   fallback?: { subagentType: string; prompt: string; description?: string; cwd?: string; held?: string };
 };
+
+// Every agent job of this session, for the $.alloyd.jobs() noun. listJobs
+// reconciles, so a dead runner reads "lost", as the watcher sees it. "starting"
+// (launched, runner not up yet) reads "running": both are active.
+// MCP dispatch jobs carry no session id, so they are not listed.
+export type SessionJob = {
+  id: string;
+  subagentType: string;
+  description?: string;
+  vendor: JobRecord["vendor"];
+  model: string;
+  effort: string;
+  status: "running" | "done" | "failed" | "cancelled" | "lost";
+  startedAt: number;
+  endedAt?: number;
+  cwd: string;
+};
+
+export function sessionJobs(session: string): SessionJob[] {
+  return listJobs()
+    .filter((r) => r.source === "agent" && r.session === session)
+    .map((r) => {
+      const job: SessionJob = {
+        id: r.id,
+        subagentType: r.subagentType ?? r.role,
+        vendor: r.vendor,
+        model: r.model,
+        effort: r.effort,
+        status: r.status === "starting" ? "running" : r.status,
+        startedAt: r.startedAt,
+        cwd: r.cwd,
+      };
+      if (r.description !== undefined) job.description = r.description;
+      if (r.endedAt !== undefined && TERMINAL.includes(r.status)) job.endedAt = r.endedAt;
+      return job;
+    });
+}
 
 // This session's agent jobs that finished and were not delivered yet, plus a
 // count of its jobs still running (the watcher polls only while that is > 0).

@@ -31855,7 +31855,7 @@ function extractFinalMessage(vendor, text2) {
 }
 function git(cwd, args, env) {
   const result = spawnSync3("git", args, { cwd, encoding: "utf8", env: env ? { ...process.env, ...env } : process.env, maxBuffer: 64 * 1024 * 1024 });
-  return { ok: result.status === 0, out: (result.stdout ?? "").trim() };
+  return { ok: result.status === 0, out: (result.stdout ?? "").trimEnd() };
 }
 function snapshotTree(cwd) {
   const top = git(cwd, ["rev-parse", "--show-toplevel"]);

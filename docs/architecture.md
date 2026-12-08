@@ -80,9 +80,9 @@ keeps a worktree with edits and a branch with unmerged commits).
 The module also draws a Codex badge on routed Agent rows (`ui.render ToolUse`)
 and a Codex meter row above the prompt (`ui.render AbovePrompt`, from a
 `$.state` value the watcher refreshes; drawing never waits on the CLI), and
-exposes `$.alloyd { usage, wouldRoute }` (contract `types/index.d.ts`) so a mod
-above it, such as modboard, can read both meters and let its usage hold pass the
-calls alloyd will send to Codex. Callers must treat `$.alloyd` as optional.
+exposes `$.alloyd { usage, wouldRoute, jobs }` (contract `types/index.d.ts`) so a mod
+above it, such as modboard, can read both meters, let its usage hold pass the
+calls alloyd will send to Codex, and list this session's routed jobs. Callers must treat `$.alloyd` as optional.
 
 ### Data flow (work-unit dispatch)
 
@@ -386,3 +386,4 @@ dispatched work continues to run in the user's real environment.
   before it, is unverified. The MCP server's in-memory results map is never
   pruned (one entry per background dispatch for the server's life). An MCP
   background job cancelled by the server's exit keeps no partial log.
+- **Verify runs in the host shell** — alloyd runs a `Verify:` line or `brief.verify` in the driver's shell, outside the vendor sandbox, after the delegate may have edited what it calls (a changed `npm test` script, a test file). Same since 0.2.0. Accepted: the command is the driver's own, and the report shows the diff stat so the driver can see what changed.

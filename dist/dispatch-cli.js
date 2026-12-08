@@ -6,6 +6,7 @@ const USAGE = `usage: node src/dispatch-cli.ts <role> --brief <path.json> [--cwd
        node src/dispatch-cli.ts run-agent <job-id>  (internal: the detached job runner)
        node src/dispatch-cli.ts usage [--probe]     (JSON usage; --probe asks Codex when it has no reading)
        node src/dispatch-cli.ts jobs --session <id> (JSON: this session's undelivered finished agent jobs)
+       node src/dispatch-cli.ts session-jobs <id>   (JSON: every agent job of this session, for $.alloyd.jobs())
        node src/dispatch-cli.ts delivered <job-id>  (claims delivery: {claimed} is false if already taken)
        node src/dispatch-cli.ts cancel <job-id>     (the hook gave up on a launch: stop it, no notice)`;
 function fail(message) {
@@ -52,6 +53,12 @@ else if (args[0] === "jobs") {
     if (!session)
         fail(USAGE);
     console.log(JSON.stringify(deliverableJobs(session)));
+}
+else if (args[0] === "session-jobs") {
+    const { sessionJobs } = await import("./agent-job.js");
+    if (!args[1])
+        fail(USAGE);
+    console.log(JSON.stringify(sessionJobs(args[1])));
 }
 else if (args[0] === "delivered") {
     const { claimDelivery, readJob } = await import("./jobs.js");

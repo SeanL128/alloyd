@@ -262,7 +262,7 @@ export function countShellCommands(text) {
 }
 export function git(cwd, args, env) {
     const result = spawnSync("git", args, { cwd, encoding: "utf8", env: env ? { ...process.env, ...env } : process.env, maxBuffer: 64 * 1024 * 1024 });
-    return { ok: result.status === 0, out: (result.stdout ?? "").trim() };
+    return { ok: result.status === 0, out: (result.stdout ?? "").trimEnd() }; // trimEnd: diff --stat lines start with a space;
 }
 // A tree object of the working tree as it is now, built in a throwaway index
 // seeded from the real one (so unchanged files aren't rehashed); the real index

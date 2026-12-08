@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { jobsNow } from './intercept'
 
 // The CLI is stubbed at $.process.run: these check the hook's answers, not the pipeline.
 const ran = (stdout: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(stdout), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
@@ -198,4 +199,21 @@ test('a launcher failure cancels the job id it handed out', async ($, on) => {
   const { id } = JSON.parse(sent) as { id: string }
   expect(id).toMatch(/^[0-9a-z]{6,12}-[0-9a-z]{1,12}$/) // the launcher's JOB_ID
   expect(calls).toContain(`cancel ${id}`)
+})
+
+// The kit's test engine does not run this plugin's own engine.create, so the
+// noun's body (jobsNow) is called directly. The registered hook runs in its own
+// module copy, so the drop-on-launch is not observable here.
+test('jobs() lists this session from the CLI and caches per session', async () => {
+  const job = { id: 'j1', subagentType: 'grunt', vendor: 'codex', model: 'm', effort: 'medium', status: 'running', startedAt: 1, cwd: '/repo' }
+  const listed: string[][] = []
+  const run = async (argv: readonly string[]) => (listed.push([...argv]), ran([job]).value)
+
+  expect(await jobsNow(run, '/root', 's9')).toEqual([job])
+  await jobsNow(run, '/root', 's9')
+  expect(listed.length).toBe(1)
+  expect(listed[0]).toEqual(['node', '/root/dist/dispatch-cli.js', 'session-jobs', 's9'])
+  await jobsNow(run, '/root', 's8')
+  expect(listed.length).toBe(2) // another session is not served from the cache
+
 })

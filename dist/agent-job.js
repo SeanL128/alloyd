@@ -5,7 +5,7 @@ import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildArgv, resolveRoute, settings, substitute } from "./config.js";
 import { activeJobs, alloydHome, createJob, isCancelled, isDelivered, listJobs, processStart, readJob, releaseSlot, removeWorktree, reserveSlot, updateJob, newJobId } from "./jobs.js";
-import { capOutput, countShellCommands, executeDispatch, extractFileChanges, git, loadConfig, readUsageNow, runVerify, snapshotTree } from "./pipeline.js";
+import { capOutput, countShellCommands, executeDispatch, exitText, extractFileChanges, git, loadConfig, readUsageNow, runVerify, snapshotTree } from "./pipeline.js";
 import { buildGroundingPack } from "./grounding.js";
 import { verifyVendor } from "./preflight.js";
 import { known, maxUsed } from "./usage.js";
@@ -274,7 +274,7 @@ export async function runAgentJob(id) {
     if (!spec.write) {
         if (spec.verify) {
             preVerify = await runVerify(spec.verify, spec.runCwd, { onSpawn: (pid) => (vendor = pid) });
-            prompt += `\n\n---\nTests were already run by alloyd; output below. Do not run commands that write.\n$ ${spec.verify}  (exit ${preVerify.exitCode})\n${capOutput(preVerify.output)}`;
+            prompt += `\n\n---\nTests were already run by alloyd; output below. Do not run commands that write.\n$ ${spec.verify}  (${exitText(preVerify.exitCode)})\n${capOutput(preVerify.output)}`;
         }
         else {
             prompt += "\n\n---\nNo tests were run (the brief had no Verify line). Do not run commands that write.";
@@ -323,7 +323,7 @@ export async function runAgentJob(id) {
         }
         else if (preVerify && spec.verify) {
             verify = { command: spec.verify, exitCode: preVerify.exitCode };
-            sections.push(`## Verify (run by alloyd before the review)\n$ ${spec.verify}  (exit ${preVerify.exitCode})\n\n${capOutput(preVerify.output)}`);
+            sections.push(`## Verify (run by alloyd before the review)\n$ ${spec.verify}  (${exitText(preVerify.exitCode)})\n\n${capOutput(preVerify.output)}`);
         }
         else {
             verify = { command: "", exitCode: null, skipped: "no Verify line: no tests run" };
@@ -382,6 +382,27 @@ export function claudeHeld(claude, holdPercent) {
         return undefined;
     const reset = hot.resetsAt > 0 ? `, resets ${new Date(hot.resetsAt * 1000).toISOString()}` : "";
     return `a Claude limit is at ${Math.round(hot.usedPercent)}% (hold ${holdPercent}%${reset})`;
+}
+export function sessionJobs(session) {
+    return listJobs()
+        .filter((r) => r.source === "agent" && r.session === session)
+        .map((r) => {
+        const job = {
+            id: r.id,
+            subagentType: r.subagentType ?? r.role,
+            vendor: r.vendor,
+            model: r.model,
+            effort: r.effort,
+            status: r.status === "starting" ? "running" : r.status,
+            startedAt: r.startedAt,
+            cwd: r.cwd,
+        };
+        if (r.description !== undefined)
+            job.description = r.description;
+        if (r.endedAt !== undefined && TERMINAL.includes(r.status))
+            job.endedAt = r.endedAt;
+        return job;
+    });
 }
 // This session's agent jobs that finished and were not delivered yet, plus a
 // count of its jobs still running (the watcher polls only while that is > 0).

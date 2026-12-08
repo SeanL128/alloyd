@@ -63,7 +63,7 @@ delegates to its usual subagents, and alloyd decides the vendor. A call to a
 subagent type listed in the config's `intercept` map (by default `grunt` and
 `reviewer`) goes to Codex when Codex has more headroom, and otherwise runs on
 Claude as usual with a note naming the reason. A `grunt` brief is eligible
-only when it carries a `Verify: <command>` line, which alloyd re-runs itself
+only when it carries a `Verify: <command>` line (the command alone: alloyd runs the whole line in a shell, so prose after it breaks the run), which alloyd re-runs itself
 after Codex finishes.
 
 A routed call shows a Codex badge on its row, and a Codex meter row sits above
