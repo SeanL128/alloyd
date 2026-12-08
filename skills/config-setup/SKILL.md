@@ -38,14 +38,12 @@ shipped config are illustrative examples, not a taxonomy.
   published benchmarks (no measured curves — placements rest on the band
   ordering and effort ladder; say so when quoting tradeoffs).
 - Before proposing bands, ask which Claude plan the user has: Pro/Team or
-  Max/Enterprise. Fable 5 is dispatchable only on Max/Enterprise. For
-  Max/Enterprise, offer the Fable variant: replace frontier's Claude model
-  with `claude-fable-5` and add the Claude-only `deep-review` band
-  `{ claude: claude-opus-4-8 }` to keep Opus-based roles valid; flag
-  `deep-review` as unpaired under step 4. For Pro/Team, keep shipped bands and
-  do not add Fable — dispatch would fail. For reviewer roles, keep Opus by
-  default and show `claude-fable-5/high` as the pricier alternative under
-  step 3's tradeoff pattern.
+  Max/Enterprise. Fable is dispatchable only on Max/Enterprise. For
+  Max/Enterprise, offer a Fable variant: add an `apex` band
+  `{ claude: claude-fable-5-2, codex: gpt-6.2-astra }` (equal caliber at
+  medium/high per docs/calibration/benchmark-data.md). For Pro/Team, keep the
+  shipped bands and do not add Fable, because dispatch would fail. Quote
+  placements at medium/high effort only; max rarely helps.
 
 ## Scenario A — first-time setup
 

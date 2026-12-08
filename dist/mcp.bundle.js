@@ -31283,8 +31283,8 @@ function verifyVendor(vendor, env = process.env, codexAuthPath = join(homedir(),
 // src/probe.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
 var PROBES = {
-  claude: ["claude", ["-p", "--model", "claude-haiku-4-5-20251001", "reply with only: ok"]],
-  codex: ["codex", ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "gpt-5.6-luna", "reply with only: ok"]]
+  claude: ["claude", ["-p", "--model", "claude-haiku-5-5", "reply with only: ok"]],
+  codex: ["codex", ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "gpt-6-luna", "reply with only: ok"]]
 };
 function probeVendor(vendor, exec = (cmd, args) => {
   execFileSync2(cmd, args, { timeout: 12e4, stdio: "ignore" });

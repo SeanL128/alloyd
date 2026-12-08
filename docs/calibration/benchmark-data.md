@@ -471,3 +471,50 @@ are level.
   operational table (§13) for meter-burn reasoning.
 - Fable 5 is routable only through the config-setup Max/Enterprise variant;
   the shipped default remains plan-universal.
+
+---
+
+## 2026-12-08 recalibration (AA Intelligence Index v5.0.2)
+
+Supersedes the band and role placements above. The July tables stay as history.
+Source: artificialanalysis.ai/leaderboards/models; per-effort rows come from AA's
+model data (index v5.0.2). The max rows match the leaderboard page. Cost/task is
+AA's "Intelligence Index cost per task" in API dollars. That approximates relative
+meter burn and does not measure it.
+DeepSWE (now deepswe.datacurve.ai) stopped updating in September 2026 and lists
+none of these models. LiveBench 2.0 gives one row per model with no effort label.
+
+Placements are read at **medium and high only**. Defaults never use max: it rarely
+helps and sometimes scores worse.
+
+| Model | low | medium | high | xhigh | max | cost/task medium · high |
+|---|---|---|---|---|---|---|
+| Claude Opus 5.5 | 34.8 | 48.3 | 51.8 | 57.5 | 59.1 | $2.45 · $3.46 |
+| Claude Sonnet 5.5 | 25.6 | 30.9 | 41.5 | 49.9 | 54.7 | $0.78 · $1.64 |
+| Claude Haiku 5.5 | 18.6 | 24.6 | 30.0 | 34.6 | 36.5 | $0.09 · $0.16 |
+| Claude Fable 5.2 | 53.9 | 56.3 | 61.9 | 62.2 | 64.8 | $3.80 · $9.08 |
+| GPT-6.2 Astra | 45.7 | 57.0 | 60.3 | 61.8 | 62.2 | $1.62 · $2.07 |
+| GPT-6.2 Sol | 40.6 | 52.4 | 54.8 | 55.6 | 57.3 | $0.41 · $0.56 |
+| GPT-6.1 Terra | 29.4 | 38.1 | 42.5 | 45.3 | 51.4 | $0.17 · $0.26 |
+| GPT-6 Luna | 9.7 | 18.5 | 21.5 | 23.5 | 27.9 | $0.04 · $0.07 |
+
+LiveBench 2.0 overall, for cross-checking the order: Fable 5.2 84.9, GPT-6.2 Astra 84.9,
+Opus 5.5 83.4, GPT-6.2 Sol 80.3, GPT-6.1 Terra 78.6, Sonnet 5.5 76.8, Haiku 5.5 68.9,
+GPT-6 Luna 60.4.
+
+**Bands.** Failover keeps the role's effort, so peers are matched at equal effort:
+- frontier: `claude-opus-5-5` ↔ `gpt-6.2-sol`: 48.3/52.4 at medium, 51.8/54.8 at high.
+- value: `claude-sonnet-5-5` ↔ `gpt-6.1-terra`: 30.9/38.1 at medium, 41.5/42.5 at high.
+- cheap: `claude-haiku-5-5` ↔ `gpt-6-luna`: 24.6/18.5 at medium, 30.0/21.5 at high. This is the
+  weakest pair, but no closer cheap-tier pair exists.
+
+**Left out.** GPT-6.2 Astra sits one band above Opus at every effort, so it has no Claude
+peer. It also scores only 2 points above Sol at high (57.0 at medium vs 54.8) for about 3× the
+cost per task. Fable 5.2 is plan-gated, and the owner's plan can't use it. The vendor tier labels
+would pair Opus with Astra and Sonnet with Sol, and the data contradicts both.
+
+**Effort notes.** Sonnet 5.5 at medium (30.9) scores about the same as Haiku at high (30.0), so roles on
+Sonnet should run at high. Opus at medium (48.3) beats Sonnet at high (41.5).
+
+**Default roles.** planner = sonnet-5-5/high, builder = gpt-6.2-sol/medium,
+reviewer = opus-5-5/high.

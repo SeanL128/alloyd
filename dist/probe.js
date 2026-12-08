@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 const PROBES = {
-    claude: ["claude", ["-p", "--model", "claude-haiku-4-5-20251001", "reply with only: ok"]],
-    codex: ["codex", ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "gpt-5.6-luna", "reply with only: ok"]],
+    claude: ["claude", ["-p", "--model", "claude-haiku-5-5", "reply with only: ok"]],
+    codex: ["codex", ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "gpt-6-luna", "reply with only: ok"]],
 };
 export function probeVendor(vendor, exec = (cmd, args) => {
     execFileSync(cmd, args, { timeout: 120_000, stdio: "ignore" });

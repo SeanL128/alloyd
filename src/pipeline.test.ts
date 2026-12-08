@@ -25,7 +25,7 @@ const UNKNOWN_USAGE: { claude: VendorUsage; codex: VendorUsage } = {
   codex: { vendor: "codex", windows: [], freshnessTs: 0, stale: true },
 };
 
-const EXPECTED_COMMAND = `codex exec --skip-git-repo-check --sandbox workspace-write --json -m gpt-5.6-sol -c model_reasoning_effort=medium '## Goal
+const EXPECTED_COMMAND = `codex exec --skip-git-repo-check --sandbox workspace-write --json -m gpt-6.2-sol -c model_reasoning_effort=medium '## Goal
 Ship MCP
 
 ## Files
@@ -274,8 +274,8 @@ test("dispatch CLI dry run prints the route and command without running the vend
     });
 
     assert.equal(child.status, 0, child.stderr);
-    assert.match(child.stdout, /^→ planner: claude\/claude-sonnet-5 \(high\) — usage unknown → static policy\n/);
-    assert.match(child.stdout, /claude -p --output-format json --model claude-sonnet-5 --effort high/);
+    assert.match(child.stdout, /^→ planner: claude\/claude-sonnet-5-5 \(high\) — usage unknown → static policy\n/);
+    assert.match(child.stdout, /claude -p --output-format json --model claude-sonnet-5-5 --effort high/);
     assert.doesNotMatch(child.stderr, /vendor-cli-must-not-run/);
   } finally {
     rmSync(dir, { recursive: true, force: true });

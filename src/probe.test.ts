@@ -9,7 +9,7 @@ test("probeVendor runs the pinned Claude probe with literal argv", () => {
     call = [cmd, args];
   }), true);
 
-  assert.deepEqual(call, ["claude", ["-p", "--model", "claude-haiku-4-5-20251001", "reply with only: ok"]]);
+  assert.deepEqual(call, ["claude", ["-p", "--model", "claude-haiku-5-5", "reply with only: ok"]]);
 });
 
 test("probeVendor runs the pinned Codex probe with literal argv", () => {
@@ -19,7 +19,7 @@ test("probeVendor runs the pinned Codex probe with literal argv", () => {
     call = [cmd, args];
   }), true);
 
-  assert.deepEqual(call, ["codex", ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "gpt-5.6-luna", "reply with only: ok"]]);
+  assert.deepEqual(call, ["codex", ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "gpt-6-luna", "reply with only: ok"]]);
 });
 
 test("probeVendor fails soft when an injected exec throws", () => {

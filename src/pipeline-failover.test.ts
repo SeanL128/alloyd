@@ -70,10 +70,10 @@ test("routes hot Claude usage to the equal-band Codex model from usage files", a
   assert.equal(result.ok, true);
   assert.ok(result.route);
   assert.equal(result.route.vendor, "codex");
-  assert.equal(result.route.model, "gpt-5.6-terra");
+  assert.equal(result.route.model, "gpt-6.1-terra");
   assert.match(result.reason, /substituting/);
   assert.match(result.command, /codex exec/);
-  assert.match(result.command, /gpt-5\.6-terra/);
+  assert.match(result.command, /gpt-6\.1-terra/);
 });
 
 test("keeps the planner on Claude when both file-backed meters are cool", async () => {
@@ -90,5 +90,5 @@ test("keeps the planner on Claude when both file-backed meters are cool", async 
   assert.equal(result.ok, true);
   assert.ok(result.route);
   assert.equal(result.route.vendor, "claude");
-  assert.equal(result.route.model, "claude-sonnet-5");
+  assert.equal(result.route.model, "claude-sonnet-5-5");
 });

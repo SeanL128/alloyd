@@ -7,10 +7,10 @@ import type { Vendor, VendorUsage } from "./usage.ts";
 const CFG: RouterConfig = {
   roles: {
     planner: { vendor: "claude", model: "sonnet-5", effort: "medium" },
-    builder: { vendor: "codex", model: "gpt-5.6-terra", effort: "medium" },
+    builder: { vendor: "codex", model: "gpt-6.1-terra", effort: "medium" },
   },
   bands: [
-    { name: "value", models: { claude: "sonnet-5", codex: "gpt-5.6-terra" } },
+    { name: "value", models: { claude: "sonnet-5", codex: "gpt-6.1-terra" } },
   ],
   dispatch: {
     claude: "claude -p --model {model} --effort {effort} {prompt}",

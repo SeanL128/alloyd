@@ -1,7 +1,7 @@
 {
   "name": "alloyd",
   "description": "Always-on cross-vendor router: spread substantial work across Claude and ChatGPT subscriptions so work goes to the subscription with more headroom. MCP dispatch tool + enforcement hook + ambient instructions — no workflow skills.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "author": {
     "name": "Sean Lindsay",
     "email": "seanlindsay2008@gmail.com"

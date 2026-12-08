@@ -8,11 +8,11 @@ import { buildDispatch, parseConfig, resolveRoute, substitute, type RouterConfig
 const CFG: RouterConfig = {
   roles: {
     planner: { vendor: "claude", model: "sonnet-5", effort: "medium" },
-    builder: { vendor: "codex", model: "gpt-5.6-terra", effort: "medium" },
+    builder: { vendor: "codex", model: "gpt-6.1-terra", effort: "medium" },
   },
   bands: [
-    { name: "value", models: { claude: "sonnet-5", codex: "gpt-5.6-terra" } },
-    { name: "frontier", models: { claude: "opus-4.8", codex: "gpt-5.6-sol" } },
+    { name: "value", models: { claude: "sonnet-5", codex: "gpt-6.1-terra" } },
+    { name: "frontier", models: { claude: "opus-4.8", codex: "gpt-6.2-sol" } },
   ],
   dispatch: {
     claude: "claude -p --model {model} --effort {effort} {prompt}",
@@ -22,7 +22,7 @@ const CFG: RouterConfig = {
 
 test("resolveRoute returns the role's static tier", () => {
   const r = resolveRoute(CFG, "builder");
-  assert.deepEqual(r, { role: "builder", vendor: "codex", model: "gpt-5.6-terra", effort: "medium" });
+  assert.deepEqual(r, { role: "builder", vendor: "codex", model: "gpt-6.1-terra", effort: "medium" });
 });
 
 test("resolveRoute throws a clear error naming known roles on an unknown role", () => {
@@ -32,7 +32,7 @@ test("resolveRoute throws a clear error naming known roles on an unknown role", 
 test("substitute swaps to the equal-caliber model on the other vendor, preserving effort and role", () => {
   const r = resolveRoute(CFG, "planner"); // claude / sonnet-5
   const s = substitute(CFG, r, "codex");
-  assert.deepEqual(s, { role: "planner", vendor: "codex", model: "gpt-5.6-terra", effort: "medium" });
+  assert.deepEqual(s, { role: "planner", vendor: "codex", model: "gpt-6.1-terra", effort: "medium" });
 });
 
 test("substitute is a no-op when already on the target vendor", () => {
@@ -61,7 +61,7 @@ test("substitute throws when the matching band has no model for the target vendo
 test("buildDispatch produces the exact configured command", () => {
   assert.equal(
     buildDispatch(CFG, resolveRoute(CFG, "builder"), "fix the parser"),
-    "codex exec --skip-git-repo-check --sandbox workspace-write -m gpt-5.6-terra -c model_reasoning_effort=medium 'fix the parser'",
+    "codex exec --skip-git-repo-check --sandbox workspace-write -m gpt-6.1-terra -c model_reasoning_effort=medium 'fix the parser'",
   );
 });
 
@@ -75,7 +75,7 @@ test("buildDispatch safely shell-quotes embedded single quotes in prompts", () =
 test("parseConfig rejects a config whose role model is absent from every band", () => {
   const bad = JSON.stringify({
     roles: { builder: { vendor: "claude", model: "not-in-any-band", effort: "high" } },
-    bands: [{ name: "value", models: { claude: "sonnet-5", codex: "gpt-5.6-terra" } }],
+    bands: [{ name: "value", models: { claude: "sonnet-5", codex: "gpt-6.1-terra" } }],
     dispatch: CFG.dispatch,
   });
   assert.throws(() => parseConfig(bad), /not-in-any-band.*band/i);
@@ -83,17 +83,17 @@ test("parseConfig rejects a config whose role model is absent from every band", 
 
 test("parseConfig rejects a role model that appears only under the other vendor", () => {
   const bad = JSON.stringify({
-    roles: { builder: { vendor: "claude", model: "gpt-5.6-terra", effort: "medium" } },
-    bands: [{ name: "value", models: { claude: "sonnet-5", codex: "gpt-5.6-terra" } }],
+    roles: { builder: { vendor: "claude", model: "gpt-6.1-terra", effort: "medium" } },
+    bands: [{ name: "value", models: { claude: "sonnet-5", codex: "gpt-6.1-terra" } }],
     dispatch: CFG.dispatch,
   });
-  assert.throws(() => parseConfig(bad), /builder.*gpt-5\.6-terra.*vendor claude/i);
+  assert.throws(() => parseConfig(bad), /builder.*gpt-6\.1-terra.*vendor claude/i);
 });
 
 test("parseConfig rejects a role with a missing required tier field", () => {
   const bad = JSON.stringify({
-    roles: { builder: { vendor: "codex", model: "gpt-5.6-terra" } },
-    bands: [{ name: "value", models: { claude: "sonnet-5", codex: "gpt-5.6-terra" } }],
+    roles: { builder: { vendor: "codex", model: "gpt-6.1-terra" } },
+    bands: [{ name: "value", models: { claude: "sonnet-5", codex: "gpt-6.1-terra" } }],
     dispatch: CFG.dispatch,
   });
   assert.throws(() => parseConfig(bad), /role builder.*effort/i);
@@ -136,7 +136,7 @@ test("parseConfig rejects a band with no vendor models", () => {
 test("parseConfig rejects an empty model for a present vendor", () => {
   const bad = JSON.stringify({
     roles: {},
-    bands: [{ name: "broken", models: { claude: "", codex: "gpt-5.6-sol" } }],
+    bands: [{ name: "broken", models: { claude: "", codex: "gpt-6.2-sol" } }],
     dispatch: CFG.dispatch,
   });
 
@@ -148,16 +148,16 @@ test("parseConfig rejects an empty model for a present vendor", () => {
 
 test("parseConfig rejects a missing dispatch key", () => {
   const bad = JSON.stringify({
-    roles: { builder: { vendor: "codex", model: "gpt-5.6-terra", effort: "medium" } },
-    bands: [{ name: "value", models: { claude: "sonnet-5", codex: "gpt-5.6-terra" } }],
+    roles: { builder: { vendor: "codex", model: "gpt-6.1-terra", effort: "medium" } },
+    bands: [{ name: "value", models: { claude: "sonnet-5", codex: "gpt-6.1-terra" } }],
   });
   assert.throws(() => parseConfig(bad), /dispatch/i);
 });
 
 test("parseConfig rejects a dispatch template missing {prompt}", () => {
   const bad = JSON.stringify({
-    roles: { builder: { vendor: "codex", model: "gpt-5.6-terra", effort: "medium" } },
-    bands: [{ name: "value", models: { claude: "sonnet-5", codex: "gpt-5.6-terra" } }],
+    roles: { builder: { vendor: "codex", model: "gpt-6.1-terra", effort: "medium" } },
+    bands: [{ name: "value", models: { claude: "sonnet-5", codex: "gpt-6.1-terra" } }],
     dispatch: {
       claude: "claude -p --model {model} --effort {effort}",
       codex: "codex exec -m {model} -c model_reasoning_effort={effort} {prompt}",

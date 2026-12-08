@@ -6,7 +6,7 @@ import type { RouterConfig } from "./config.ts";
 const CFG: RouterConfig = {
   roles: {
     planner: { vendor: "claude", model: "sonnet-5", effort: "medium" },
-    builder: { vendor: "codex", model: "gpt-5.6-terra", effort: "medium" },
+    builder: { vendor: "codex", model: "gpt-6.1-terra", effort: "medium" },
     reviewer: { vendor: "claude", model: "opus-4.8", effort: "high" },
   },
   bands: [],
