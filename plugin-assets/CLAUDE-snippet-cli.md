@@ -9,8 +9,11 @@ Delegate as you usually do; alloyd picks the vendor.
   handed over.
 - **Explicit dispatch:** run `alloyd dispatch <role> --brief <path.json>` in
   the shell to send a self-contained brief (goal, files, constraints,
-  acceptance criteria) to the other vendor. A route that lands on your own
-  vendor answers "keep this in-session".
+  acceptance criteria) to the other vendor. Add `"verify"`, a shell command
+  such as `npm test`: alloyd runs it itself and puts its exit code and the
+  diff stat at the top of the result. Without it a writing dispatch comes
+  back UNVERIFIED. A route that lands on your own vendor answers "keep this
+  in-session".
 - **Results:** a routed job ends with an `[alloyd] job …` notice naming a
   report file. Read it, treat it as a lead, and check the diff and tests.
 - **Parallel work:** independent briefs may run at once; past alloyd's

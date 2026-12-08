@@ -7546,7 +7546,7 @@ var ZodType = class {
     const result = await (isAsync(maybeAsyncResult) ? maybeAsyncResult : Promise.resolve(maybeAsyncResult));
     return handleResult(ctx, result);
   }
-  refine(check2, message) {
+  refine(check3, message) {
     const getIssueProperties = (val) => {
       if (typeof message === "string" || typeof message === "undefined") {
         return { message };
@@ -7557,7 +7557,7 @@ var ZodType = class {
       }
     };
     return this._refinement((val, ctx) => {
-      const result = check2(val);
+      const result = check3(val);
       const setError = () => ctx.addIssue({
         code: ZodIssueCode.custom,
         ...getIssueProperties(val)
@@ -7580,9 +7580,9 @@ var ZodType = class {
       }
     });
   }
-  refinement(check2, refinementData) {
+  refinement(check3, refinementData) {
     return this._refinement((val, ctx) => {
-      if (!check2(val)) {
+      if (!check3(val)) {
         ctx.addIssue(typeof refinementData === "function" ? refinementData(val, ctx) : refinementData);
         return false;
       } else {
@@ -7804,70 +7804,70 @@ var ZodString = class _ZodString2 extends ZodType {
     }
     const status = new ParseStatus();
     let ctx = void 0;
-    for (const check2 of this._def.checks) {
-      if (check2.kind === "min") {
-        if (input.data.length < check2.value) {
+    for (const check3 of this._def.checks) {
+      if (check3.kind === "min") {
+        if (input.data.length < check3.value) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.too_small,
-            minimum: check2.value,
+            minimum: check3.value,
             type: "string",
             inclusive: true,
             exact: false,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "max") {
-        if (input.data.length > check2.value) {
+      } else if (check3.kind === "max") {
+        if (input.data.length > check3.value) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.too_big,
-            maximum: check2.value,
+            maximum: check3.value,
             type: "string",
             inclusive: true,
             exact: false,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "length") {
-        const tooBig = input.data.length > check2.value;
-        const tooSmall = input.data.length < check2.value;
+      } else if (check3.kind === "length") {
+        const tooBig = input.data.length > check3.value;
+        const tooSmall = input.data.length < check3.value;
         if (tooBig || tooSmall) {
           ctx = this._getOrReturnCtx(input, ctx);
           if (tooBig) {
             addIssueToContext(ctx, {
               code: ZodIssueCode.too_big,
-              maximum: check2.value,
+              maximum: check3.value,
               type: "string",
               inclusive: true,
               exact: true,
-              message: check2.message
+              message: check3.message
             });
           } else if (tooSmall) {
             addIssueToContext(ctx, {
               code: ZodIssueCode.too_small,
-              minimum: check2.value,
+              minimum: check3.value,
               type: "string",
               inclusive: true,
               exact: true,
-              message: check2.message
+              message: check3.message
             });
           }
           status.dirty();
         }
-      } else if (check2.kind === "email") {
+      } else if (check3.kind === "email") {
         if (!emailRegex.test(input.data)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             validation: "email",
             code: ZodIssueCode.invalid_string,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "emoji") {
+      } else if (check3.kind === "emoji") {
         if (!emojiRegex) {
           emojiRegex = new RegExp(_emojiRegex, "u");
         }
@@ -7876,61 +7876,61 @@ var ZodString = class _ZodString2 extends ZodType {
           addIssueToContext(ctx, {
             validation: "emoji",
             code: ZodIssueCode.invalid_string,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "uuid") {
+      } else if (check3.kind === "uuid") {
         if (!uuidRegex.test(input.data)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             validation: "uuid",
             code: ZodIssueCode.invalid_string,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "nanoid") {
+      } else if (check3.kind === "nanoid") {
         if (!nanoidRegex.test(input.data)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             validation: "nanoid",
             code: ZodIssueCode.invalid_string,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "cuid") {
+      } else if (check3.kind === "cuid") {
         if (!cuidRegex.test(input.data)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             validation: "cuid",
             code: ZodIssueCode.invalid_string,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "cuid2") {
+      } else if (check3.kind === "cuid2") {
         if (!cuid2Regex.test(input.data)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             validation: "cuid2",
             code: ZodIssueCode.invalid_string,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "ulid") {
+      } else if (check3.kind === "ulid") {
         if (!ulidRegex.test(input.data)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             validation: "ulid",
             code: ZodIssueCode.invalid_string,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "url") {
+      } else if (check3.kind === "url") {
         try {
           new URL(input.data);
         } catch {
@@ -7938,153 +7938,153 @@ var ZodString = class _ZodString2 extends ZodType {
           addIssueToContext(ctx, {
             validation: "url",
             code: ZodIssueCode.invalid_string,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "regex") {
-        check2.regex.lastIndex = 0;
-        const testResult = check2.regex.test(input.data);
+      } else if (check3.kind === "regex") {
+        check3.regex.lastIndex = 0;
+        const testResult = check3.regex.test(input.data);
         if (!testResult) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             validation: "regex",
             code: ZodIssueCode.invalid_string,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "trim") {
+      } else if (check3.kind === "trim") {
         input.data = input.data.trim();
-      } else if (check2.kind === "includes") {
-        if (!input.data.includes(check2.value, check2.position)) {
+      } else if (check3.kind === "includes") {
+        if (!input.data.includes(check3.value, check3.position)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.invalid_string,
-            validation: { includes: check2.value, position: check2.position },
-            message: check2.message
+            validation: { includes: check3.value, position: check3.position },
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "toLowerCase") {
+      } else if (check3.kind === "toLowerCase") {
         input.data = input.data.toLowerCase();
-      } else if (check2.kind === "toUpperCase") {
+      } else if (check3.kind === "toUpperCase") {
         input.data = input.data.toUpperCase();
-      } else if (check2.kind === "startsWith") {
-        if (!input.data.startsWith(check2.value)) {
+      } else if (check3.kind === "startsWith") {
+        if (!input.data.startsWith(check3.value)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.invalid_string,
-            validation: { startsWith: check2.value },
-            message: check2.message
+            validation: { startsWith: check3.value },
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "endsWith") {
-        if (!input.data.endsWith(check2.value)) {
+      } else if (check3.kind === "endsWith") {
+        if (!input.data.endsWith(check3.value)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.invalid_string,
-            validation: { endsWith: check2.value },
-            message: check2.message
+            validation: { endsWith: check3.value },
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "datetime") {
-        const regex = datetimeRegex(check2);
+      } else if (check3.kind === "datetime") {
+        const regex = datetimeRegex(check3);
         if (!regex.test(input.data)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.invalid_string,
             validation: "datetime",
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "date") {
+      } else if (check3.kind === "date") {
         const regex = dateRegex;
         if (!regex.test(input.data)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.invalid_string,
             validation: "date",
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "time") {
-        const regex = timeRegex(check2);
+      } else if (check3.kind === "time") {
+        const regex = timeRegex(check3);
         if (!regex.test(input.data)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.invalid_string,
             validation: "time",
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "duration") {
+      } else if (check3.kind === "duration") {
         if (!durationRegex.test(input.data)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             validation: "duration",
             code: ZodIssueCode.invalid_string,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "ip") {
-        if (!isValidIP(input.data, check2.version)) {
+      } else if (check3.kind === "ip") {
+        if (!isValidIP(input.data, check3.version)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             validation: "ip",
             code: ZodIssueCode.invalid_string,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "jwt") {
-        if (!isValidJWT(input.data, check2.alg)) {
+      } else if (check3.kind === "jwt") {
+        if (!isValidJWT(input.data, check3.alg)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             validation: "jwt",
             code: ZodIssueCode.invalid_string,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "cidr") {
-        if (!isValidCidr(input.data, check2.version)) {
+      } else if (check3.kind === "cidr") {
+        if (!isValidCidr(input.data, check3.version)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             validation: "cidr",
             code: ZodIssueCode.invalid_string,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "base64") {
+      } else if (check3.kind === "base64") {
         if (!base64Regex.test(input.data)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             validation: "base64",
             code: ZodIssueCode.invalid_string,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "base64url") {
+      } else if (check3.kind === "base64url") {
         if (!base64urlRegex.test(input.data)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             validation: "base64url",
             code: ZodIssueCode.invalid_string,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
       } else {
-        util.assertNever(check2);
+        util.assertNever(check3);
       }
     }
     return { status: status.value, value: input.data };
@@ -8096,10 +8096,10 @@ var ZodString = class _ZodString2 extends ZodType {
       ...errorUtil.errToObj(message)
     });
   }
-  _addCheck(check2) {
+  _addCheck(check3) {
     return new _ZodString2({
       ...this._def,
-      checks: [...this._def.checks, check2]
+      checks: [...this._def.checks, check3]
     });
   }
   email(message) {
@@ -8364,67 +8364,67 @@ var ZodNumber = class _ZodNumber extends ZodType {
     }
     let ctx = void 0;
     const status = new ParseStatus();
-    for (const check2 of this._def.checks) {
-      if (check2.kind === "int") {
+    for (const check3 of this._def.checks) {
+      if (check3.kind === "int") {
         if (!util.isInteger(input.data)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.invalid_type,
             expected: "integer",
             received: "float",
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "min") {
-        const tooSmall = check2.inclusive ? input.data < check2.value : input.data <= check2.value;
+      } else if (check3.kind === "min") {
+        const tooSmall = check3.inclusive ? input.data < check3.value : input.data <= check3.value;
         if (tooSmall) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.too_small,
-            minimum: check2.value,
+            minimum: check3.value,
             type: "number",
-            inclusive: check2.inclusive,
+            inclusive: check3.inclusive,
             exact: false,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "max") {
-        const tooBig = check2.inclusive ? input.data > check2.value : input.data >= check2.value;
+      } else if (check3.kind === "max") {
+        const tooBig = check3.inclusive ? input.data > check3.value : input.data >= check3.value;
         if (tooBig) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.too_big,
-            maximum: check2.value,
+            maximum: check3.value,
             type: "number",
-            inclusive: check2.inclusive,
+            inclusive: check3.inclusive,
             exact: false,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "multipleOf") {
-        if (floatSafeRemainder(input.data, check2.value) !== 0) {
+      } else if (check3.kind === "multipleOf") {
+        if (floatSafeRemainder(input.data, check3.value) !== 0) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.not_multiple_of,
-            multipleOf: check2.value,
-            message: check2.message
+            multipleOf: check3.value,
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "finite") {
+      } else if (check3.kind === "finite") {
         if (!Number.isFinite(input.data)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.not_finite,
-            message: check2.message
+            message: check3.message
           });
           status.dirty();
         }
       } else {
-        util.assertNever(check2);
+        util.assertNever(check3);
       }
     }
     return { status: status.value, value: input.data };
@@ -8455,10 +8455,10 @@ var ZodNumber = class _ZodNumber extends ZodType {
       ]
     });
   }
-  _addCheck(check2) {
+  _addCheck(check3) {
     return new _ZodNumber({
       ...this._def,
-      checks: [...this._def.checks, check2]
+      checks: [...this._def.checks, check3]
     });
   }
   int(message) {
@@ -8593,45 +8593,45 @@ var ZodBigInt = class _ZodBigInt extends ZodType {
     }
     let ctx = void 0;
     const status = new ParseStatus();
-    for (const check2 of this._def.checks) {
-      if (check2.kind === "min") {
-        const tooSmall = check2.inclusive ? input.data < check2.value : input.data <= check2.value;
+    for (const check3 of this._def.checks) {
+      if (check3.kind === "min") {
+        const tooSmall = check3.inclusive ? input.data < check3.value : input.data <= check3.value;
         if (tooSmall) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.too_small,
             type: "bigint",
-            minimum: check2.value,
-            inclusive: check2.inclusive,
-            message: check2.message
+            minimum: check3.value,
+            inclusive: check3.inclusive,
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "max") {
-        const tooBig = check2.inclusive ? input.data > check2.value : input.data >= check2.value;
+      } else if (check3.kind === "max") {
+        const tooBig = check3.inclusive ? input.data > check3.value : input.data >= check3.value;
         if (tooBig) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.too_big,
             type: "bigint",
-            maximum: check2.value,
-            inclusive: check2.inclusive,
-            message: check2.message
+            maximum: check3.value,
+            inclusive: check3.inclusive,
+            message: check3.message
           });
           status.dirty();
         }
-      } else if (check2.kind === "multipleOf") {
-        if (input.data % check2.value !== BigInt(0)) {
+      } else if (check3.kind === "multipleOf") {
+        if (input.data % check3.value !== BigInt(0)) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.not_multiple_of,
-            multipleOf: check2.value,
-            message: check2.message
+            multipleOf: check3.value,
+            message: check3.message
           });
           status.dirty();
         }
       } else {
-        util.assertNever(check2);
+        util.assertNever(check3);
       }
     }
     return { status: status.value, value: input.data };
@@ -8671,10 +8671,10 @@ var ZodBigInt = class _ZodBigInt extends ZodType {
       ]
     });
   }
-  _addCheck(check2) {
+  _addCheck(check3) {
     return new _ZodBigInt({
       ...this._def,
-      checks: [...this._def.checks, check2]
+      checks: [...this._def.checks, check3]
     });
   }
   positive(message) {
@@ -8794,35 +8794,35 @@ var ZodDate = class _ZodDate extends ZodType {
     }
     const status = new ParseStatus();
     let ctx = void 0;
-    for (const check2 of this._def.checks) {
-      if (check2.kind === "min") {
-        if (input.data.getTime() < check2.value) {
+    for (const check3 of this._def.checks) {
+      if (check3.kind === "min") {
+        if (input.data.getTime() < check3.value) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.too_small,
-            message: check2.message,
+            message: check3.message,
             inclusive: true,
             exact: false,
-            minimum: check2.value,
+            minimum: check3.value,
             type: "date"
           });
           status.dirty();
         }
-      } else if (check2.kind === "max") {
-        if (input.data.getTime() > check2.value) {
+      } else if (check3.kind === "max") {
+        if (input.data.getTime() > check3.value) {
           ctx = this._getOrReturnCtx(input, ctx);
           addIssueToContext(ctx, {
             code: ZodIssueCode.too_big,
-            message: check2.message,
+            message: check3.message,
             inclusive: true,
             exact: false,
-            maximum: check2.value,
+            maximum: check3.value,
             type: "date"
           });
           status.dirty();
         }
       } else {
-        util.assertNever(check2);
+        util.assertNever(check3);
       }
     }
     return {
@@ -8830,10 +8830,10 @@ var ZodDate = class _ZodDate extends ZodType {
       value: new Date(input.data.getTime())
     };
   }
-  _addCheck(check2) {
+  _addCheck(check3) {
     return new _ZodDate({
       ...this._def,
-      checks: [...this._def.checks, check2]
+      checks: [...this._def.checks, check3]
     });
   }
   min(minDate, message) {
@@ -23732,8 +23732,8 @@ var ZodType2 = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
       reg.add(this, meta3);
       return this;
     },
-    refine(check2, params) {
-      return this.check(refine(check2, params));
+    refine(check3, params) {
+      return this.check(refine(check3, params));
     },
     superRefine(refinement, params) {
       return this.check(superRefine(refinement, params));
@@ -27135,38 +27135,38 @@ function parseBigintDef(def, refs) {
   };
   if (!def.checks)
     return res;
-  for (const check2 of def.checks) {
-    switch (check2.kind) {
+  for (const check3 of def.checks) {
+    switch (check3.kind) {
       case "min":
         if (refs.target === "jsonSchema7") {
-          if (check2.inclusive) {
-            setResponseValueAndErrors(res, "minimum", check2.value, check2.message, refs);
+          if (check3.inclusive) {
+            setResponseValueAndErrors(res, "minimum", check3.value, check3.message, refs);
           } else {
-            setResponseValueAndErrors(res, "exclusiveMinimum", check2.value, check2.message, refs);
+            setResponseValueAndErrors(res, "exclusiveMinimum", check3.value, check3.message, refs);
           }
         } else {
-          if (!check2.inclusive) {
+          if (!check3.inclusive) {
             res.exclusiveMinimum = true;
           }
-          setResponseValueAndErrors(res, "minimum", check2.value, check2.message, refs);
+          setResponseValueAndErrors(res, "minimum", check3.value, check3.message, refs);
         }
         break;
       case "max":
         if (refs.target === "jsonSchema7") {
-          if (check2.inclusive) {
-            setResponseValueAndErrors(res, "maximum", check2.value, check2.message, refs);
+          if (check3.inclusive) {
+            setResponseValueAndErrors(res, "maximum", check3.value, check3.message, refs);
           } else {
-            setResponseValueAndErrors(res, "exclusiveMaximum", check2.value, check2.message, refs);
+            setResponseValueAndErrors(res, "exclusiveMaximum", check3.value, check3.message, refs);
           }
         } else {
-          if (!check2.inclusive) {
+          if (!check3.inclusive) {
             res.exclusiveMaximum = true;
           }
-          setResponseValueAndErrors(res, "maximum", check2.value, check2.message, refs);
+          setResponseValueAndErrors(res, "maximum", check3.value, check3.message, refs);
         }
         break;
       case "multipleOf":
-        setResponseValueAndErrors(res, "multipleOf", check2.value, check2.message, refs);
+        setResponseValueAndErrors(res, "multipleOf", check3.value, check3.message, refs);
         break;
     }
   }
@@ -27222,15 +27222,15 @@ var integerDateParser = (def, refs) => {
   if (refs.target === "openApi3") {
     return res;
   }
-  for (const check2 of def.checks) {
-    switch (check2.kind) {
+  for (const check3 of def.checks) {
+    switch (check3.kind) {
       case "min":
         setResponseValueAndErrors(
           res,
           "minimum",
-          check2.value,
+          check3.value,
           // This is in milliseconds
-          check2.message,
+          check3.message,
           refs
         );
         break;
@@ -27238,9 +27238,9 @@ var integerDateParser = (def, refs) => {
         setResponseValueAndErrors(
           res,
           "maximum",
-          check2.value,
+          check3.value,
           // This is in milliseconds
-          check2.message,
+          check3.message,
           refs
         );
         break;
@@ -27386,118 +27386,118 @@ function parseStringDef(def, refs) {
     type: "string"
   };
   if (def.checks) {
-    for (const check2 of def.checks) {
-      switch (check2.kind) {
+    for (const check3 of def.checks) {
+      switch (check3.kind) {
         case "min":
-          setResponseValueAndErrors(res, "minLength", typeof res.minLength === "number" ? Math.max(res.minLength, check2.value) : check2.value, check2.message, refs);
+          setResponseValueAndErrors(res, "minLength", typeof res.minLength === "number" ? Math.max(res.minLength, check3.value) : check3.value, check3.message, refs);
           break;
         case "max":
-          setResponseValueAndErrors(res, "maxLength", typeof res.maxLength === "number" ? Math.min(res.maxLength, check2.value) : check2.value, check2.message, refs);
+          setResponseValueAndErrors(res, "maxLength", typeof res.maxLength === "number" ? Math.min(res.maxLength, check3.value) : check3.value, check3.message, refs);
           break;
         case "email":
           switch (refs.emailStrategy) {
             case "format:email":
-              addFormat(res, "email", check2.message, refs);
+              addFormat(res, "email", check3.message, refs);
               break;
             case "format:idn-email":
-              addFormat(res, "idn-email", check2.message, refs);
+              addFormat(res, "idn-email", check3.message, refs);
               break;
             case "pattern:zod":
-              addPattern(res, zodPatterns.email, check2.message, refs);
+              addPattern(res, zodPatterns.email, check3.message, refs);
               break;
           }
           break;
         case "url":
-          addFormat(res, "uri", check2.message, refs);
+          addFormat(res, "uri", check3.message, refs);
           break;
         case "uuid":
-          addFormat(res, "uuid", check2.message, refs);
+          addFormat(res, "uuid", check3.message, refs);
           break;
         case "regex":
-          addPattern(res, check2.regex, check2.message, refs);
+          addPattern(res, check3.regex, check3.message, refs);
           break;
         case "cuid":
-          addPattern(res, zodPatterns.cuid, check2.message, refs);
+          addPattern(res, zodPatterns.cuid, check3.message, refs);
           break;
         case "cuid2":
-          addPattern(res, zodPatterns.cuid2, check2.message, refs);
+          addPattern(res, zodPatterns.cuid2, check3.message, refs);
           break;
         case "startsWith":
-          addPattern(res, RegExp(`^${escapeLiteralCheckValue(check2.value, refs)}`), check2.message, refs);
+          addPattern(res, RegExp(`^${escapeLiteralCheckValue(check3.value, refs)}`), check3.message, refs);
           break;
         case "endsWith":
-          addPattern(res, RegExp(`${escapeLiteralCheckValue(check2.value, refs)}$`), check2.message, refs);
+          addPattern(res, RegExp(`${escapeLiteralCheckValue(check3.value, refs)}$`), check3.message, refs);
           break;
         case "datetime":
-          addFormat(res, "date-time", check2.message, refs);
+          addFormat(res, "date-time", check3.message, refs);
           break;
         case "date":
-          addFormat(res, "date", check2.message, refs);
+          addFormat(res, "date", check3.message, refs);
           break;
         case "time":
-          addFormat(res, "time", check2.message, refs);
+          addFormat(res, "time", check3.message, refs);
           break;
         case "duration":
-          addFormat(res, "duration", check2.message, refs);
+          addFormat(res, "duration", check3.message, refs);
           break;
         case "length":
-          setResponseValueAndErrors(res, "minLength", typeof res.minLength === "number" ? Math.max(res.minLength, check2.value) : check2.value, check2.message, refs);
-          setResponseValueAndErrors(res, "maxLength", typeof res.maxLength === "number" ? Math.min(res.maxLength, check2.value) : check2.value, check2.message, refs);
+          setResponseValueAndErrors(res, "minLength", typeof res.minLength === "number" ? Math.max(res.minLength, check3.value) : check3.value, check3.message, refs);
+          setResponseValueAndErrors(res, "maxLength", typeof res.maxLength === "number" ? Math.min(res.maxLength, check3.value) : check3.value, check3.message, refs);
           break;
         case "includes": {
-          addPattern(res, RegExp(escapeLiteralCheckValue(check2.value, refs)), check2.message, refs);
+          addPattern(res, RegExp(escapeLiteralCheckValue(check3.value, refs)), check3.message, refs);
           break;
         }
         case "ip": {
-          if (check2.version !== "v6") {
-            addFormat(res, "ipv4", check2.message, refs);
+          if (check3.version !== "v6") {
+            addFormat(res, "ipv4", check3.message, refs);
           }
-          if (check2.version !== "v4") {
-            addFormat(res, "ipv6", check2.message, refs);
+          if (check3.version !== "v4") {
+            addFormat(res, "ipv6", check3.message, refs);
           }
           break;
         }
         case "base64url":
-          addPattern(res, zodPatterns.base64url, check2.message, refs);
+          addPattern(res, zodPatterns.base64url, check3.message, refs);
           break;
         case "jwt":
-          addPattern(res, zodPatterns.jwt, check2.message, refs);
+          addPattern(res, zodPatterns.jwt, check3.message, refs);
           break;
         case "cidr": {
-          if (check2.version !== "v6") {
-            addPattern(res, zodPatterns.ipv4Cidr, check2.message, refs);
+          if (check3.version !== "v6") {
+            addPattern(res, zodPatterns.ipv4Cidr, check3.message, refs);
           }
-          if (check2.version !== "v4") {
-            addPattern(res, zodPatterns.ipv6Cidr, check2.message, refs);
+          if (check3.version !== "v4") {
+            addPattern(res, zodPatterns.ipv6Cidr, check3.message, refs);
           }
           break;
         }
         case "emoji":
-          addPattern(res, zodPatterns.emoji(), check2.message, refs);
+          addPattern(res, zodPatterns.emoji(), check3.message, refs);
           break;
         case "ulid": {
-          addPattern(res, zodPatterns.ulid, check2.message, refs);
+          addPattern(res, zodPatterns.ulid, check3.message, refs);
           break;
         }
         case "base64": {
           switch (refs.base64Strategy) {
             case "format:binary": {
-              addFormat(res, "binary", check2.message, refs);
+              addFormat(res, "binary", check3.message, refs);
               break;
             }
             case "contentEncoding:base64": {
-              setResponseValueAndErrors(res, "contentEncoding", "base64", check2.message, refs);
+              setResponseValueAndErrors(res, "contentEncoding", "base64", check3.message, refs);
               break;
             }
             case "pattern:zod": {
-              addPattern(res, zodPatterns.base64, check2.message, refs);
+              addPattern(res, zodPatterns.base64, check3.message, refs);
               break;
             }
           }
           break;
         }
         case "nanoid": {
-          addPattern(res, zodPatterns.nanoid, check2.message, refs);
+          addPattern(res, zodPatterns.nanoid, check3.message, refs);
         }
         case "toLowerCase":
         case "toUpperCase":
@@ -27505,7 +27505,7 @@ function parseStringDef(def, refs) {
           break;
         default:
           /* @__PURE__ */ ((_) => {
-          })(check2);
+          })(check3);
       }
     }
   }
@@ -27875,42 +27875,42 @@ function parseNumberDef(def, refs) {
   };
   if (!def.checks)
     return res;
-  for (const check2 of def.checks) {
-    switch (check2.kind) {
+  for (const check3 of def.checks) {
+    switch (check3.kind) {
       case "int":
         res.type = "integer";
-        addErrorMessage(res, "type", check2.message, refs);
+        addErrorMessage(res, "type", check3.message, refs);
         break;
       case "min":
         if (refs.target === "jsonSchema7") {
-          if (check2.inclusive) {
-            setResponseValueAndErrors(res, "minimum", check2.value, check2.message, refs);
+          if (check3.inclusive) {
+            setResponseValueAndErrors(res, "minimum", check3.value, check3.message, refs);
           } else {
-            setResponseValueAndErrors(res, "exclusiveMinimum", check2.value, check2.message, refs);
+            setResponseValueAndErrors(res, "exclusiveMinimum", check3.value, check3.message, refs);
           }
         } else {
-          if (!check2.inclusive) {
+          if (!check3.inclusive) {
             res.exclusiveMinimum = true;
           }
-          setResponseValueAndErrors(res, "minimum", check2.value, check2.message, refs);
+          setResponseValueAndErrors(res, "minimum", check3.value, check3.message, refs);
         }
         break;
       case "max":
         if (refs.target === "jsonSchema7") {
-          if (check2.inclusive) {
-            setResponseValueAndErrors(res, "maximum", check2.value, check2.message, refs);
+          if (check3.inclusive) {
+            setResponseValueAndErrors(res, "maximum", check3.value, check3.message, refs);
           } else {
-            setResponseValueAndErrors(res, "exclusiveMaximum", check2.value, check2.message, refs);
+            setResponseValueAndErrors(res, "exclusiveMaximum", check3.value, check3.message, refs);
           }
         } else {
-          if (!check2.inclusive) {
+          if (!check3.inclusive) {
             res.exclusiveMaximum = true;
           }
-          setResponseValueAndErrors(res, "maximum", check2.value, check2.message, refs);
+          setResponseValueAndErrors(res, "maximum", check3.value, check3.message, refs);
         }
         break;
       case "multipleOf":
-        setResponseValueAndErrors(res, "multipleOf", check2.value, check2.message, refs);
+        setResponseValueAndErrors(res, "multipleOf", check3.value, check3.message, refs);
         break;
     }
   }
@@ -31313,10 +31313,10 @@ function releaseLocked(jobId, names) {
 }
 
 // src/pipeline.ts
-import { spawn } from "node:child_process";
-import { closeSync as closeSync2, existsSync as existsSync3, fstatSync, globSync, mkdirSync as mkdirSync3, openSync as openSync2, readFileSync as readFileSync3, readSync, statSync as statSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { spawn, spawnSync as spawnSync3 } from "node:child_process";
+import { closeSync as closeSync2, copyFileSync, existsSync as existsSync3, fstatSync, globSync, mkdirSync as mkdirSync3, openSync as openSync2, readFileSync as readFileSync3, readSync, rmSync as rmSync2, statSync as statSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { join as join4 } from "node:path";
+import { isAbsolute, join as join4 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/brief.ts
@@ -31330,6 +31330,7 @@ function parseBrief(input) {
   for (const field of ["constraints", "acceptance"]) {
     if (typeof brief[field] !== "string" || brief[field].length === 0) invalid.push(field);
   }
+  if (brief.verify !== void 0 && (typeof brief.verify !== "string" || brief.verify.trim() === "" || brief.verify.includes("\0"))) invalid.push("verify");
   if (invalid.length > 0) {
     throw new Error(`missing or invalid brief fields: ${invalid.join(", ")}`);
   }
@@ -31662,6 +31663,7 @@ async function loadCodexModels(now = Date.now()) {
 // src/pipeline.ts
 var TTL_SECONDS = 10 * 60;
 var DISPATCH_TIMEOUT_MS = 30 * 60 * 1e3;
+var VERIFY_TIMEOUT_MS = 10 * 60 * 1e3;
 var OUTPUT_CAP_BYTES = 6144;
 var CLAUDE_FILE = process.env.ALLOYD_CLAUDE_FILE ?? join4(homedir3(), ".claude", "usage-status.json");
 var CODEX_GLOB = process.env.ALLOYD_CODEX_GLOB ?? join4(homedir3(), ".codex", "sessions", "**", "rollout-*.jsonl");
@@ -31851,6 +31853,89 @@ function extractFinalMessage(vendor, text2) {
   }
   return finalMessage ?? text2;
 }
+function git(cwd, args, env) {
+  const result = spawnSync3("git", args, { cwd, encoding: "utf8", env: env ? { ...process.env, ...env } : process.env, maxBuffer: 64 * 1024 * 1024 });
+  return { ok: result.status === 0, out: (result.stdout ?? "").trim() };
+}
+function snapshotTree(cwd) {
+  const top = git(cwd, ["rev-parse", "--show-toplevel"]);
+  if (!top.ok || !top.out) return void 0;
+  const indexPath = git(top.out, ["rev-parse", "--git-path", "index"]);
+  const realIndex = indexPath.ok ? isAbsolute(indexPath.out) ? indexPath.out : join4(top.out, indexPath.out) : "";
+  const tmpIndex = join4(alloydHome(), "tmp", `index-${newJobId()}`);
+  try {
+    mkdirSync3(join4(alloydHome(), "tmp"), { recursive: true });
+    if (realIndex && existsSync3(realIndex)) copyFileSync(realIndex, tmpIndex);
+    const env = { GIT_INDEX_FILE: tmpIndex };
+    if (!git(top.out, ["add", "-A"], env).ok) return void 0;
+    const tree = git(top.out, ["write-tree"], env);
+    return tree.ok && tree.out ? tree.out : void 0;
+  } catch {
+    return void 0;
+  } finally {
+    rmSync2(tmpIndex, { force: true });
+  }
+}
+function runVerify(command, cwd, opts = {}) {
+  const limitMs = opts.limitMs ?? VERIFY_TIMEOUT_MS;
+  const keep = 1024 * 1024;
+  return new Promise((resolve) => {
+    let head = "";
+    let tail = "";
+    let dropped = 0;
+    let done = false;
+    let pid;
+    const killGroup = () => {
+      try {
+        if (pid) process.kill(-pid, "SIGKILL");
+      } catch {
+      }
+    };
+    const finish = (exitCode, note) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      killGroup();
+      const gap = dropped ? `
+\u2026 ${dropped} bytes dropped \u2026
+` : "";
+      const output = `${head}${gap}${tail}`;
+      resolve({ exitCode, output: note ? `${output}
+[alloyd] ${note}` : output });
+    };
+    const timer = setTimeout(() => finish(null, `verify killed after ${limitMs}ms`), limitMs);
+    let child;
+    try {
+      child = spawn("/bin/sh", ["-c", command], { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    } catch (error51) {
+      finish(null, error51 instanceof Error ? error51.message : String(error51));
+      return;
+    }
+    pid = child.pid;
+    if (pid) opts.onSpawn?.(pid);
+    const append = (chunk) => {
+      if (head.length < keep) {
+        const room = keep - head.length;
+        head += chunk.slice(0, room);
+        chunk = chunk.slice(room);
+      }
+      tail += chunk;
+      if (tail.length > keep) {
+        dropped += tail.length - keep;
+        tail = tail.slice(-keep);
+      }
+    };
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", append);
+    child.stderr.on("data", append);
+    child.once("error", (error51) => finish(null, error51.message));
+    child.once("close", (code) => finish(code));
+  });
+}
+function exitText(exitCode) {
+  return exitCode === null ? "no exit code: killed or failed to start" : `exit ${exitCode}`;
+}
 async function prepareDispatch(opts) {
   let route;
   let reason = "";
@@ -31886,13 +31971,18 @@ async function prepareDispatch(opts) {
     if (!preflight.ok) {
       return { ok: false, route, reason, command: "", cwd, warnings, error: preflight.reason, exitCode: 1 };
     }
-    const body = brief ? renderBrief(brief) : opts.prompt ?? "";
+    const gate = brief ? { verify: brief.verify, write: route.write !== false } : void 0;
+    let body = brief ? renderBrief(brief) : opts.prompt ?? "";
+    if (gate?.write && gate.verify) body += `
+
+## Verify
+When you finish, alloyd runs \`${gate.verify}\` in this folder and reports its exit code. Make it pass.`;
     const pack = buildGroundingPack(cwd);
     const prompt = pack ? `${body}
 
 ${pack}` : body;
     const argv = buildArgv(config2, route);
-    return { route, reason, command: argv.join(" "), argv, prompt, cwd, warnings };
+    return { route, reason, command: argv.join(" "), argv, prompt, cwd, warnings, ...gate ? { gate } : {} };
   } catch (error51) {
     return {
       ok: false,
@@ -31916,8 +32006,73 @@ function resultFromExecution(prepared, execution, logFile) {
   }
   return { ok: true, ...base, exitCode: 0 };
 }
+function formatCheck(gate, run) {
+  const parts = [];
+  const sections = [];
+  let verifyExit;
+  if (gate.write) {
+    if (!gate.verify) parts.push("UNVERIFIED: no brief.verify");
+    else if (!run.post) parts.push("UNVERIFIED: dispatch failed, verify not run");
+    else {
+      verifyExit = run.post.exitCode;
+      parts.push(run.post.exitCode === 0 ? "verify passed (exit 0)" : `VERIFY FAILED (${exitText(run.post.exitCode)})`);
+      sections.push(`## Verify (re-run by alloyd)
+$ ${run.post.command}  (${exitText(run.post.exitCode)})
+
+${capOutput(run.post.output)}`);
+    }
+  } else if (run.pre) {
+    verifyExit = run.pre.exitCode;
+    parts.push(`read-only \xB7 checks run before the review (${exitText(run.pre.exitCode)})`);
+    sections.push(`## Verify (run by alloyd before the review)
+$ ${run.pre.command}  (${exitText(run.pre.exitCode)})
+
+${capOutput(run.pre.output)}`);
+  } else {
+    parts.push("read-only \xB7 no checks run");
+  }
+  if (run.noDiff) parts.push(run.noDiff);
+  else if (!run.diffStat) parts.push("no files changed");
+  else {
+    const summary = run.diffStat.trim().split("\n").at(-1)?.trim() ?? "";
+    parts.push(/ deletions?\(-\)/.test(summary) ? `${summary} \u26A0` : summary);
+    const caveat = run.background ? "\n(background dispatch: this may include the driver's own edits made meanwhile)" : "";
+    sections.push(`## Files changed since launch
+${run.diffStat}${caveat}`);
+  }
+  return { header: `[alloyd check] ${parts.join(" \xB7 ")}`, details: sections.join("\n\n"), verifyExit, diffStat: run.diffStat };
+}
+async function check2(prepared, snapshot, run) {
+  const gate = prepared.gate;
+  if (!gate) return void 0;
+  let post;
+  if (gate.write && gate.verify && run.succeeded) post = { command: gate.verify, ...await runVerify(gate.verify, prepared.cwd, { onSpawn: run.onSpawn }) };
+  const now = snapshot ? snapshotTree(prepared.cwd) : void 0;
+  let diffStat;
+  let noDiff;
+  if (!snapshot || !now) noDiff = "no diff (not a git repository, or the snapshot failed)";
+  else if (now !== snapshot) {
+    const diff = git(prepared.cwd, ["-c", "diff.relative=false", "-c", "diff.algorithm=default", "diff", "--no-ext-diff", "--no-color", "--stat", snapshot, now]);
+    if (diff.ok && diff.out) diffStat = diff.out;
+    else noDiff = "the tree changed, but git diff failed";
+  }
+  return formatCheck(gate, { pre: run.pre, background: run.background, post, diffStat, noDiff });
+}
 async function executeDispatch(prepared, opts = {}) {
   const id = opts.jobId ?? newJobId();
+  let pre;
+  let input = prepared.prompt;
+  if (prepared.gate && !prepared.gate.write && prepared.gate.verify) {
+    pre = { command: prepared.gate.verify, ...await runVerify(prepared.gate.verify, prepared.cwd, { onSpawn: opts.onSpawn }) };
+    input += `
+
+---
+Tests were already run by alloyd; output below. Do not run commands that write.
+$ ${pre.command}  (${exitText(pre.exitCode)})
+${capOutput(pre.output)}`;
+  }
+  if (opts.cancelled?.()) return { ok: false, ...prepared, error: "cancelled before the vendor started", exitCode: 1 };
+  const snapshot = prepared.gate ? snapshotTree(prepared.cwd) : void 0;
   try {
     const execution = await (opts.exec ?? defaultExec)(prepared.argv, {
       cwd: prepared.cwd,
@@ -31925,17 +32080,21 @@ async function executeDispatch(prepared, opts = {}) {
       timeout: DISPATCH_TIMEOUT_MS,
       route: prepared.route,
       reason: prepared.reason,
-      input: prepared.prompt,
+      input,
       onSpawn: opts.onSpawn
     });
     const logFile = writeLog(id, execution.output);
-    return { ...resultFromExecution(prepared, execution, logFile), rawOutput: execution.stdout ?? execution.output };
+    const result = resultFromExecution(prepared, execution, logFile);
+    const checked = await check2(prepared, snapshot, { pre, succeeded: result.ok && !opts.cancelled?.(), background: opts.background, onSpawn: opts.onSpawn });
+    return { ...result, ...checked ? { check: checked } : {}, rawOutput: execution.stdout ?? execution.output };
   } catch (error51) {
     const raw = error51 instanceof Error && typeof error51.output === "string" ? error51.output : void 0;
     const logFile = raw === void 0 ? void 0 : writeLog(id, raw);
+    const checked = await check2(prepared, snapshot, { pre, succeeded: false, background: opts.background });
     return {
       ok: false,
       ...prepared,
+      ...checked ? { check: checked } : {},
       logFile,
       error: error51 instanceof Error ? error51.message : String(error51),
       output: raw === void 0 ? void 0 : capOutput(raw, logFile),
@@ -31981,6 +32140,15 @@ var mine = /* @__PURE__ */ new Set();
 function text(body, isError = false) {
   return isError ? { isError: true, content: [{ type: "text", text: body }] } : { content: [{ type: "text", text: body }] };
 }
+function withCheck(body, check3) {
+  if (!check3) return `${body.head}${body.middle}${body.tail}`;
+  return `${body.head}${check3.header}
+The report below is the delegate's own account: treat it as a lead.
+
+${body.middle}${check3.details ? `
+
+${check3.details}` : ""}${body.tail}`;
+}
 function formatDispatchResult(result, dryRun = false) {
   const summary = result.route ? `${formatRouteSummary(result.route, result.reason, { cwd: result.cwd, warnings: result.warnings })}
 ` : "";
@@ -31990,12 +32158,12 @@ function formatDispatchResult(result, dryRun = false) {
   if (!result.ok || !result.route) {
     const output = result.output ? `${result.output}
 ` : "";
-    return text(`${summary}${output}${result.error ?? "dispatch failed"}${log}`, true);
+    return text(withCheck({ head: summary, middle: `${output}${result.error ?? "dispatch failed"}`, tail: log }, result.check), true);
   }
   if (dryRun) {
     return text(JSON.stringify({ command: result.command, route: result.route, reason: result.reason, cwd: result.cwd, warnings: result.warnings }, null, 2));
   }
-  return text(`${summary}${result.output ?? ""}${log}`);
+  return text(withCheck({ head: summary, middle: result.output ?? "", tail: log }, result.check));
 }
 function durationSeconds(record2, now = Date.now()) {
   return Math.floor(((record2.endedAt ?? now) - record2.startedAt) / 1e3);
@@ -32012,7 +32180,10 @@ function formatRecord(record2) {
     output = capOutput(extractFinalMessage(record2.vendor, readFileSync4(record2.logFile, "utf8")), record2.logFile);
   } catch {
   }
-  return text([head, output, error51, `(full log: ${record2.logFile})`].filter(Boolean).join("\n"), record2.status !== "done");
+  const body = [output, error51].filter(Boolean).join("\n");
+  return text(withCheck({ head: `${head}
+`, middle: body, tail: `
+(full log: ${record2.logFile})` }, record2.check), record2.status !== "done");
 }
 function directoryError(cwd) {
   if (cwd === void 0) return void 0;
@@ -32035,7 +32206,10 @@ server.registerTool(
           "The minimal set of files the task touches. The narrower this list, the faster the subagent grounds \u2014 name exact paths rather than leaving it broad. Empty only when the files genuinely cannot be known up front."
         ),
         constraints: external_exports.string().describe("Boundaries the work must respect \u2014 what not to change, style, invariants."),
-        acceptance: external_exports.string().describe("How to tell the work is done and correct.")
+        acceptance: external_exports.string().describe("How to tell the work is done and correct."),
+        verify: external_exports.string().optional().describe(
+          "A shell command that checks the work, e.g. `npm test`. alloyd runs it itself in cwd: after the dispatch for writing roles, before it for read-only roles (the reviewer gets the output). Without it, a writing dispatch comes back marked UNVERIFIED."
+        )
       }),
       cwd: external_exports.string().optional().describe("Absolute folder the vendor runs in; pass the session's folder. Default: the server's working directory."),
       dry_run: external_exports.boolean().optional(),
@@ -32082,13 +32256,19 @@ server.registerTool(
         } catch {
         }
       };
-      void executeDispatch(prepared, { jobId: id, onSpawn }).then((result) => {
+      const cancelled = () => isCancelled(id) || readJob(id)?.status === "cancelled";
+      void executeDispatch(prepared, { jobId: id, onSpawn, background: true, cancelled }).then((result) => {
         results.set(id, result);
         mine.delete(id);
         releaseSlot(id);
         try {
           if (isCancelled(id) || readJob(id)?.status === "cancelled") return;
-          updateJob(id, { status: result.ok ? "done" : "failed", endedAt: Date.now(), error: result.ok ? void 0 : result.error });
+          updateJob(id, {
+            status: result.ok ? "done" : "failed",
+            endedAt: Date.now(),
+            error: result.ok ? void 0 : result.error,
+            ...result.check ? { check: { header: result.check.header, details: result.check.details } } : {}
+          });
         } catch {
         }
       }).catch((error51) => {

@@ -12,6 +12,8 @@ export function parseBrief(input) {
         if (typeof brief[field] !== "string" || brief[field].length === 0)
             invalid.push(field);
     }
+    if (brief.verify !== undefined && (typeof brief.verify !== "string" || brief.verify.trim() === "" || brief.verify.includes("\0")))
+        invalid.push("verify");
     if (invalid.length > 0) {
         throw new Error(`missing or invalid brief fields: ${invalid.join(", ")}`);
     }

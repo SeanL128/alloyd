@@ -32,6 +32,18 @@ in-session" instead of spawning a copy of itself. Returned output is capped
 (6 KB, head and tail) and the full log is written to
 `~/.claude/alloyd/logs/<id>.log`.
 
+The brief may also carry `verify`, a shell command such as `npm test`. alloyd
+runs it itself in the dispatch folder: after the dispatch for writing roles,
+and before it for read-only roles (`write: false`, such as `reviewer`), whose
+delegate gets the output. Every brief dispatch starts its result with an
+`[alloyd check]` line: the verify exit code (`VERIFY FAILED (exit N)` when it
+fails, `UNVERIFIED` when a writing dispatch had no `verify`) and the
+`git diff --stat` summary since launch, with `⚠` when lines were deleted. The
+verify output and the full diff stat follow the delegate's report. A failed
+verify does not fail the dispatch: the delegate's run and the check are
+reported apart. In a background dispatch the diff may include your own edits
+made while it ran.
+
 A grounding pack (a capped repo file map) is appended to every dispatch prompt
 so the cold subagent gets exact paths up front; set `ALLOYD_NO_GROUNDING=1` to
 disable it. Dispatched CLIs run with JSON output (`--output-format json` /

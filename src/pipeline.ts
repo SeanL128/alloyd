@@ -1,7 +1,7 @@
-import { spawn } from "node:child_process";
-import { closeSync, existsSync, fstatSync, globSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { closeSync, copyFileSync, existsSync, fstatSync, globSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseBrief, renderBrief } from "./brief.ts";
 import { buildGroundingPack } from "./grounding.ts";
@@ -15,6 +15,7 @@ import { isStale, parseClaudeUsage, parseCodexUsage, type Vendor, type VendorUsa
 
 const TTL_SECONDS = 10 * 60;
 export const DISPATCH_TIMEOUT_MS = 30 * 60 * 1000;
+const VERIFY_TIMEOUT_MS = 10 * 60 * 1000;
 const OUTPUT_CAP_BYTES = 6144;
 const CLAUDE_FILE = process.env.ALLOYD_CLAUDE_FILE ?? join(homedir(), ".claude", "usage-status.json");
 const CODEX_GLOB = process.env.ALLOYD_CODEX_GLOB ?? join(homedir(), ".codex", "sessions", "**", "rollout-*.jsonl");
@@ -46,7 +47,11 @@ export type DispatchResult = {
   error?: string;
   exitCode?: number;
   keepInSession?: boolean;
+  check?: Check; // brief dispatches only: what alloyd ran and saw itself
 };
+// `header` is one line for the top of the result; `details` holds the verify
+// output and the diff stat.
+export type Check = { header: string; details: string; verifyExit?: number | null; diffStat?: string };
 
 function unknown(vendor: Vendor): VendorUsage {
   return { vendor, windows: [], freshnessTs: 0, stale: true };
@@ -288,6 +293,109 @@ export function countShellCommands(text: string): number {
   return codexEvents(text).filter((event) => event.type === "item.completed" && event.item?.type === "command_execution").length;
 }
 
+export function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv): { ok: boolean; out: string } {
+  const result = spawnSync("git", args, { cwd, encoding: "utf8", env: env ? { ...process.env, ...env } : process.env, maxBuffer: 64 * 1024 * 1024 });
+  return { ok: result.status === 0, out: (result.stdout ?? "").trim() };
+}
+
+// A tree object of the working tree as it is now, built in a throwaway index
+// seeded from the real one (so unchanged files aren't rehashed); the real index
+// is never touched.
+// ponytail: gitignored paths are invisible to the snapshot (and so to the
+// fallback guard); a delegate that only edits ignored files looks like "no edits".
+// ponytail: `add -A` writes loose objects for untracked files into the real
+// object database; git gc prunes them once unreachable.
+// Never throws: a failed snapshot only means no diff.
+export function snapshotTree(cwd: string): string | undefined {
+  const top = git(cwd, ["rev-parse", "--show-toplevel"]);
+  if (!top.ok || !top.out) return undefined;
+  const indexPath = git(top.out, ["rev-parse", "--git-path", "index"]);
+  const realIndex = indexPath.ok ? (isAbsolute(indexPath.out) ? indexPath.out : join(top.out, indexPath.out)) : "";
+  const tmpIndex = join(alloydHome(), "tmp", `index-${newJobId()}`);
+  try {
+    mkdirSync(join(alloydHome(), "tmp"), { recursive: true });
+    if (realIndex && existsSync(realIndex)) copyFileSync(realIndex, tmpIndex);
+    const env = { GIT_INDEX_FILE: tmpIndex };
+    if (!git(top.out, ["add", "-A"], env).ok) return undefined;
+    const tree = git(top.out, ["write-tree"], env);
+    return tree.ok && tree.out ? tree.out : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    rmSync(tmpIndex, { force: true });
+  }
+}
+
+// The check command, through the shell, in its own process group so an
+// overrun kills everything it started. Async: the MCP server must keep
+// answering other calls while a slow test suite runs.
+// The group is SIGKILLed when the shell exits or overruns, so nothing the
+// check started (an ignored TERM, a backgrounded server) outlives the report
+// or edits the tree after the final snapshot.
+export function runVerify(
+  command: string,
+  cwd: string,
+  opts: { limitMs?: number; onSpawn?: (pid: number) => void } = {},
+): Promise<{ exitCode: number | null; output: string }> {
+  const limitMs = opts.limitMs ?? VERIFY_TIMEOUT_MS;
+  const keep = 1024 * 1024; // head and rolling tail; capOutput shows far less
+  return new Promise((resolve) => {
+    let head = "";
+    let tail = "";
+    let dropped = 0;
+    let done = false;
+    let pid: number | undefined;
+    const killGroup = (): void => {
+      try {
+        if (pid) process.kill(-pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    };
+    const finish = (exitCode: number | null, note?: string): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      killGroup();
+      const gap = dropped ? `\n… ${dropped} bytes dropped …\n` : "";
+      const output = `${head}${gap}${tail}`;
+      resolve({ exitCode, output: note ? `${output}\n[alloyd] ${note}` : output });
+    };
+    const timer = setTimeout(() => finish(null, `verify killed after ${limitMs}ms`), limitMs);
+    let child;
+    try {
+      child = spawn("/bin/sh", ["-c", command], { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    } catch (error) {
+      finish(null, error instanceof Error ? error.message : String(error));
+      return;
+    }
+    pid = child.pid;
+    if (pid) opts.onSpawn?.(pid);
+    const append = (chunk: string): void => {
+      if (head.length < keep) {
+        const room = keep - head.length;
+        head += chunk.slice(0, room);
+        chunk = chunk.slice(room);
+      }
+      tail += chunk;
+      if (tail.length > keep) {
+        dropped += tail.length - keep;
+        tail = tail.slice(-keep);
+      }
+    };
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", append);
+    child.stderr.on("data", append);
+    child.once("error", (error) => finish(null, error.message));
+    child.once("close", (code) => finish(code));
+  });
+}
+
+export function exitText(exitCode: number | null): string {
+  return exitCode === null ? "no exit code: killed or failed to start" : `exit ${exitCode}`;
+}
+
 export type DispatchOptions = {
   role: string;
   brief?: unknown;
@@ -303,7 +411,17 @@ export type DispatchOptions = {
   staleness?: boolean; // false skips `codex debug models` (tests)
 };
 
-export type PreparedDispatch = { route: Route; reason: string; command: string; argv: string[]; prompt: string; cwd: string; warnings: string[] };
+// gate: set for brief dispatches only (agent jobs run their own checks).
+export type PreparedDispatch = {
+  route: Route;
+  reason: string;
+  command: string;
+  argv: string[];
+  prompt: string;
+  cwd: string;
+  warnings: string[];
+  gate?: { verify?: string; write: boolean };
+};
 
 export async function prepareDispatch(opts: DispatchOptions): Promise<DispatchResult | PreparedDispatch> {
   let route: Route | undefined;
@@ -345,11 +463,13 @@ export async function prepareDispatch(opts: DispatchOptions): Promise<DispatchRe
       return { ok: false, route, reason, command: "", cwd, warnings, error: preflight.reason, exitCode: 1 };
     }
 
-    const body = brief ? renderBrief(brief) : opts.prompt ?? "";
+    const gate = brief ? { verify: brief.verify, write: route.write !== false } : undefined;
+    let body = brief ? renderBrief(brief) : opts.prompt ?? "";
+    if (gate?.write && gate.verify) body += `\n\n## Verify\nWhen you finish, alloyd runs \`${gate.verify}\` in this folder and reports its exit code. Make it pass.`;
     const pack = buildGroundingPack(cwd);
     const prompt = pack ? `${body}\n\n${pack}` : body;
     const argv = buildArgv(config, route);
-    return { route, reason, command: argv.join(" "), argv, prompt, cwd, warnings };
+    return { route, reason, command: argv.join(" "), argv, prompt, cwd, warnings, ...(gate ? { gate } : {}) };
   } catch (error) {
     return {
       ok: false,
@@ -379,11 +499,81 @@ function resultFromExecution(prepared: PreparedDispatch, execution: DispatchExec
   return { ok: true, ...base, exitCode: 0 };
 }
 
+type VerifyRun = { command: string; exitCode: number | null; output: string };
+
+// Pure: the check line and sections from what alloyd ran and diffed.
+export function formatCheck(gate: NonNullable<PreparedDispatch["gate"]>, run: { pre?: VerifyRun; post?: VerifyRun; diffStat?: string; noDiff?: string; background?: boolean }): Check {
+  const parts: string[] = [];
+  const sections: string[] = [];
+  let verifyExit: number | null | undefined;
+  if (gate.write) {
+    if (!gate.verify) parts.push("UNVERIFIED: no brief.verify");
+    else if (!run.post) parts.push("UNVERIFIED: dispatch failed, verify not run");
+    else {
+      verifyExit = run.post.exitCode;
+      parts.push(run.post.exitCode === 0 ? "verify passed (exit 0)" : `VERIFY FAILED (${exitText(run.post.exitCode)})`);
+      sections.push(`## Verify (re-run by alloyd)\n$ ${run.post.command}  (${exitText(run.post.exitCode)})\n\n${capOutput(run.post.output)}`);
+    }
+  } else if (run.pre) {
+    verifyExit = run.pre.exitCode;
+    parts.push(`read-only · checks run before the review (${exitText(run.pre.exitCode)})`);
+    sections.push(`## Verify (run by alloyd before the review)\n$ ${run.pre.command}  (${exitText(run.pre.exitCode)})\n\n${capOutput(run.pre.output)}`);
+  } else {
+    parts.push("read-only · no checks run");
+  }
+  if (run.noDiff) parts.push(run.noDiff);
+  else if (!run.diffStat) parts.push("no files changed");
+  else {
+    const summary = run.diffStat.trim().split("\n").at(-1)?.trim() ?? "";
+    parts.push(/ deletions?\(-\)/.test(summary) ? `${summary} ⚠` : summary);
+    const caveat = run.background ? "\n(background dispatch: this may include the driver's own edits made meanwhile)" : "";
+    sections.push(`## Files changed since launch\n${run.diffStat}${caveat}`);
+  }
+  return { header: `[alloyd check] ${parts.join(" · ")}`, details: sections.join("\n\n"), verifyExit, diffStat: run.diffStat };
+}
+
+// The re-run happens only after a successful vendor run: a crash, kill or
+// overrun gets the diff and no verify.
+async function check(
+  prepared: PreparedDispatch,
+  snapshot: string | undefined,
+  run: { pre?: VerifyRun; succeeded: boolean; background?: boolean; onSpawn?: (pid: number) => void },
+): Promise<Check | undefined> {
+  const gate = prepared.gate;
+  if (!gate) return undefined;
+  let post: VerifyRun | undefined;
+  if (gate.write && gate.verify && run.succeeded) post = { command: gate.verify, ...(await runVerify(gate.verify, prepared.cwd, { onSpawn: run.onSpawn })) };
+  const now = snapshot ? snapshotTree(prepared.cwd) : undefined;
+  let diffStat: string | undefined;
+  let noDiff: string | undefined;
+  if (!snapshot || !now) noDiff = "no diff (not a git repository, or the snapshot failed)";
+  else if (now !== snapshot) {
+    // Pinned against user config that narrows or breaks --stat output.
+    const diff = git(prepared.cwd, ["-c", "diff.relative=false", "-c", "diff.algorithm=default", "diff", "--no-ext-diff", "--no-color", "--stat", snapshot, now]);
+    if (diff.ok && diff.out) diffStat = diff.out;
+    else noDiff = "the tree changed, but git diff failed";
+  }
+  return formatCheck(gate, { pre: run.pre, background: run.background, post, diffStat, noDiff });
+}
+
 export async function executeDispatch(
   prepared: PreparedDispatch,
-  opts: Pick<DispatchOptions, "exec"> & { jobId?: string; onSpawn?: (pid: number) => void } = {},
+  // onSpawn fires for the vendor and for each verify run, so a cancel always
+  // has the live group; cancelled is checked between the two.
+  opts: Pick<DispatchOptions, "exec"> & { jobId?: string; onSpawn?: (pid: number) => void; background?: boolean; cancelled?: () => boolean } = {},
 ): Promise<DispatchResult & { rawOutput?: string }> {
   const id = opts.jobId ?? newJobId();
+  let pre: VerifyRun | undefined;
+  let input = prepared.prompt;
+  if (prepared.gate && !prepared.gate.write && prepared.gate.verify) {
+    pre = { command: prepared.gate.verify, ...(await runVerify(prepared.gate.verify, prepared.cwd, { onSpawn: opts.onSpawn })) };
+    input += `\n\n---\nTests were already run by alloyd; output below. Do not run commands that write.\n$ ${pre.command}  (${exitText(pre.exitCode)})\n${capOutput(pre.output)}`;
+  }
+  if (opts.cancelled?.()) return { ok: false, ...prepared, error: "cancelled before the vendor started", exitCode: 1 };
+  // After the pre-run, so files the check itself writes aren't counted.
+  // ponytail: sync git snapshot (add -A into a temp index); blocks the server
+  // briefly on huge trees. Make it async if that ever shows up.
+  const snapshot = prepared.gate ? snapshotTree(prepared.cwd) : undefined;
   try {
     const execution = await (opts.exec ?? defaultExec)(prepared.argv, {
       cwd: prepared.cwd,
@@ -391,19 +581,23 @@ export async function executeDispatch(
       timeout: DISPATCH_TIMEOUT_MS,
       route: prepared.route,
       reason: prepared.reason,
-      input: prepared.prompt,
+      input,
       onSpawn: opts.onSpawn,
     });
     const logFile = writeLog(id, execution.output);
-    return { ...resultFromExecution(prepared, execution, logFile), rawOutput: execution.stdout ?? execution.output };
+    const result = resultFromExecution(prepared, execution, logFile);
+    const checked = await check(prepared, snapshot, { pre, succeeded: result.ok && !opts.cancelled?.(), background: opts.background, onSpawn: opts.onSpawn });
+    return { ...result, ...(checked ? { check: checked } : {}), rawOutput: execution.stdout ?? execution.output };
   } catch (error) {
     const raw = error instanceof Error && typeof (error as unknown as { output?: unknown }).output === "string"
       ? (error as unknown as { output: string }).output
       : undefined;
     const logFile = raw === undefined ? undefined : writeLog(id, raw);
+    const checked = await check(prepared, snapshot, { pre, succeeded: false, background: opts.background });
     return {
       ok: false,
       ...prepared,
+      ...(checked ? { check: checked } : {}),
       logFile,
       error: error instanceof Error ? error.message : String(error),
       output: raw === undefined ? undefined : capOutput(raw, logFile),

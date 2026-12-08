@@ -35,6 +35,7 @@ export type JobRecord = {
   files?: string[];
   diffStat?: string;
   verify?: { command: string; exitCode: number | null; skipped?: string };
+  check?: { header: string; details: string }; // explicit brief dispatches: alloyd's own verify run and diff
   fallbackOk?: boolean;
   worktree?: { path: string; branch: string; repo?: string };
   error?: string;

@@ -1,11 +1,11 @@
-import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildArgv, resolveRoute, settings, substitute, type Route, type RouterConfig } from "./config.ts";
 import { activeJobs, alloydHome, createJob, isCancelled, isDelivered, listJobs, processStart, readJob, releaseSlot, removeWorktree, reserveSlot, updateJob, newJobId, type JobRecord } from "./jobs.ts";
-import { capOutput, countShellCommands, executeDispatch, extractFileChanges, loadConfig, readUsageNow, type Usage } from "./pipeline.ts";
+import { capOutput, countShellCommands, executeDispatch, extractFileChanges, git, loadConfig, readUsageNow, runVerify, snapshotTree, type Usage } from "./pipeline.ts";
 import { buildGroundingPack } from "./grounding.ts";
 import { verifyVendor } from "./preflight.ts";
 import { known, maxUsed, type VendorUsage } from "./usage.ts";
@@ -16,7 +16,6 @@ import { known, maxUsed, type VendorUsage } from "./usage.ts";
 // (`dispatch-cli run-agent <id>`) never re-selects the route.
 
 const HOT_PERCENT = 80;
-const VERIFY_TIMEOUT_MS = 10 * 60 * 1000;
 const VERIFY_LINE = /^[ \t]*Verify:[ \t]*(.+)$/m;
 
 export type AgentCall = {
@@ -98,34 +97,6 @@ export function findAgentBody(subagentType: string, cwd: string, home = homedir(
     }
   }
   return undefined;
-}
-
-function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv): { ok: boolean; out: string } {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8", env: env ? { ...process.env, ...env } : process.env, maxBuffer: 64 * 1024 * 1024 });
-  return { ok: result.status === 0, out: (result.stdout ?? "").trim() };
-}
-
-// A tree object of the working tree as it is now, built in a throwaway index
-// seeded from the real one (so unchanged files aren't rehashed); the real index
-// is never touched.
-// ponytail: gitignored paths are invisible to the snapshot (and so to the
-// fallback guard); a delegate that only edits ignored files looks like "no edits".
-export function snapshotTree(cwd: string): string | undefined {
-  const top = git(cwd, ["rev-parse", "--show-toplevel"]);
-  if (!top.ok || !top.out) return undefined;
-  const indexPath = git(top.out, ["rev-parse", "--git-path", "index"]);
-  const realIndex = indexPath.ok ? (isAbsolute(indexPath.out) ? indexPath.out : join(top.out, indexPath.out)) : "";
-  mkdirSync(join(alloydHome(), "tmp"), { recursive: true });
-  const tmpIndex = join(alloydHome(), "tmp", `index-${newJobId()}`);
-  try {
-    if (realIndex && existsSync(realIndex)) copyFileSync(realIndex, tmpIndex);
-    const env = { GIT_INDEX_FILE: tmpIndex };
-    if (!git(top.out, ["add", "-A"], env).ok) return undefined;
-    const tree = git(top.out, ["write-tree"], env);
-    return tree.ok && tree.out ? tree.out : undefined;
-  } finally {
-    rmSync(tmpIndex, { force: true });
-  }
 }
 
 export type LaunchResult =
@@ -263,12 +234,6 @@ function spawnRunner(id: string): number | undefined {
   return child.pid;
 }
 
-function runVerify(command: string, cwd: string): { exitCode: number | null; output: string } {
-  const result = spawnSync("/bin/sh", ["-c", command], { cwd, encoding: "utf8", timeout: VERIFY_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
-  const output = `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? `\n[alloyd] ${result.error.message}` : ""}`;
-  return { exitCode: result.status, output };
-}
-
 function toRelative(cwd: string, path: string): string {
   return isAbsolute(path) ? relative(git(cwd, ["rev-parse", "--show-toplevel"]).out || cwd, path) : path;
 }
@@ -324,7 +289,7 @@ export async function runAgentJob(id: string): Promise<void> {
   let prompt = spec.body ? `${spec.body}\n\n---\n\n${spec.call.prompt}` : spec.call.prompt;
   if (!spec.write) {
     if (spec.verify) {
-      preVerify = runVerify(spec.verify, spec.runCwd);
+      preVerify = await runVerify(spec.verify, spec.runCwd, { onSpawn: (pid) => (vendor = pid) });
       prompt += `\n\n---\nTests were already run by alloyd; output below. Do not run commands that write.\n$ ${spec.verify}  (exit ${preVerify.exitCode})\n${capOutput(preVerify.output)}`;
     } else {
       prompt += "\n\n---\nNo tests were run (the brief had no Verify line). Do not run commands that write.";
@@ -368,7 +333,7 @@ export async function runAgentJob(id: string): Promise<void> {
 
     let verify: JobRecord["verify"];
     if (spec.write && spec.verify) {
-      const run = runVerify(spec.verify, spec.runCwd);
+      const run = await runVerify(spec.verify, spec.runCwd, { onSpawn: (pid) => (vendor = pid) });
       verify = { command: spec.verify, exitCode: run.exitCode };
       sections.push(`## Verify (re-run by alloyd)\n$ ${spec.verify}  (exit ${run.exitCode})\n\n${capOutput(run.output)}`);
     } else if (preVerify && spec.verify) {

@@ -95,7 +95,9 @@ if (args[0] === "agent") {
 
   if (result.route) console.log(formatRouteSummary(result.route, result.reason, { cwd: result.cwd, warnings: result.warnings }));
   if (dryRun && result.ok) console.log(result.command);
+  if (result.check) console.log(result.check.header);
   if (result.output) process.stdout.write(result.output);
+  if (result.check?.details) console.log(`\n\n${result.check.details}`);
   if (result.logFile) console.log(`\n(full log: ${result.logFile})`);
   if (!result.ok) console.error(result.error ?? "dispatch failed");
   process.exitCode = result.ok ? 0 : result.exitCode ?? 1;

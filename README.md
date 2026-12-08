@@ -7,7 +7,7 @@
 
 **A local router that spreads one coding workload across your own Claude and ChatGPT subscriptions, while each provider continues to meter and enforce its own limits.**
 
-![version](https://img.shields.io/badge/version-0.2.1-blue?style=flat-square) ![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-d97757?style=flat-square) ![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
+![version](https://img.shields.io/badge/version-0.3.0-blue?style=flat-square) ![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-d97757?style=flat-square) ![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
 
 [Learn more →](https://seanlindsay.dev/alloyd) · [Install](#quick-start) · [Roadmap](#roadmap)
 
@@ -23,7 +23,7 @@ I built Alloy'd because I pay for two AI subscriptions, Claude and ChatGPT, and 
 - **Usage-aware routing**: reads both providers' live usage meters (Claude's from every session, desktop and web app included) and sends each work unit to whichever subscription has more headroom, falling back to a static role split when live data is missing.
 - **Cross-vendor failover bands**: every role's model belongs to an equivalence band (frontier, value, cheap), so failing over to the other vendor substitutes an equal-caliber model rather than a random one.
 - **Official interfaces only**: dispatches through `claude -p` and `codex exec` in your real environment, refuses to run if either CLI is missing or would fall back to API-key billing, and blocks direct shell-outs to either with a hook on each side.
-- **MCP dispatch tool**: one stdio MCP server that both Claude Code and Codex register, with background jobs you can poll (`dispatch_result`) or stop (`dispatch_cancel`), so whichever CLI is driving can route work as a tool call.
+- **MCP dispatch tool**: one stdio MCP server that both Claude Code and Codex register, with background jobs you can poll (`dispatch_result`) or stop (`dispatch_cancel`), so whichever CLI is driving can route work as a tool call. A brief can carry a `verify` command, which alloyd runs itself and reports, with a diff stat, ahead of the delegate's own account.
 - **One command line**: `alloyd` reports which CLI should drive your session, `alloyd dispatch` routes a single work unit, and `alloyd setup` wires up both vendors.
 
 ## Quick start

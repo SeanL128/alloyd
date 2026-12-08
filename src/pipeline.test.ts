@@ -1,10 +1,10 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { capOutput, carryForward, extractFileChanges, extractFinalMessage, prepareDispatch, runDispatch, type DispatchOptions } from "./pipeline.ts";
+import { capOutput, carryForward, executeDispatch, extractFileChanges, extractFinalMessage, formatCheck, prepareDispatch, runDispatch, runVerify, type DispatchOptions } from "./pipeline.ts";
 import type { VendorUsage } from "./usage.ts";
 
 // Every test runs against a fixture config and a temp ALLOYD_HOME, so nothing
@@ -76,9 +76,10 @@ Use the shared pipeline
 ## Acceptance criteria
 Tests pass`;
 
-// The common test options: fixture usage, no driver guard, no `codex debug models`.
+// The common test options: fixture usage, no driver guard, no `codex debug
+// models`, and a non-git folder so the verify gate never snapshots this checkout.
 function opts(extra: Partial<DispatchOptions> = {}): DispatchOptions {
-  return { role: "builder", brief: BRIEF, usage: UNKNOWN_USAGE, driver: null, staleness: false, verify: () => ({ ok: true, reason: "" }), ...extra };
+  return { role: "builder", brief: BRIEF, usage: UNKNOWN_USAGE, driver: null, staleness: false, verify: () => ({ ok: true, reason: "" }), cwd: dir, ...extra };
 }
 
 test("dry run returns argv and stdin prompt without executing", async () => {
@@ -135,7 +136,7 @@ test("executed child gets argv, the prompt on stdin, route context, dispatch mar
   assert.deepEqual(call, {
     argv: EXPECTED_ARGV,
     input: EXPECTED_PROMPT,
-    cwd: process.cwd(),
+    cwd: dir,
     timeout: 30 * 60 * 1000,
     dispatch: "1",
     vendor: "codex",
@@ -382,7 +383,7 @@ test("MCP stdio server lists its tools and reports its package version", () => {
 test("dispatch appends the repository-map grounding pack when enabled", async () => {
   delete process.env.ALLOYD_NO_GROUNDING;
   try {
-    const prepared = await prepareDispatch(opts());
+    const prepared = await prepareDispatch(opts({ cwd: process.cwd() }));
     assert.ok(!("ok" in prepared));
     if ("ok" in prepared) return;
     assert.match(prepared.prompt, /## Repository map/);
@@ -396,4 +397,165 @@ test("ALLOYD_NO_GROUNDING omits the grounding pack from the prompt", async () =>
   assert.ok(!("ok" in prepared));
   if ("ok" in prepared) return;
   assert.doesNotMatch(prepared.prompt, /## Repository map/);
+});
+
+// A throwaway git repo with one committed file, for the verify gate tests.
+function gitRepo(): string {
+  const repo = mkdtempSync(join(dir, "repo-"));
+  const run = (...args: string[]): void => {
+    spawnSync("git", args, { cwd: repo });
+  };
+  run("init", "-q");
+  writeFileSync(join(repo, "a.txt"), "one\ntwo\nthree\n");
+  run("add", "a.txt");
+  run("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
+  return repo;
+}
+
+test("formatCheck: a writing dispatch with no verify is flagged UNVERIFIED", () => {
+  const check = formatCheck({ write: true }, { diffStat: " a.txt | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)" });
+  assert.match(check.header, /^\[alloyd check\] UNVERIFIED: no brief\.verify · 1 file changed, 1 insertion\(\+\), 1 deletion\(-\) ⚠$/);
+  assert.match(check.details, /## Files changed since launch/);
+  assert.doesNotMatch(check.details, /driver's own edits/);
+});
+
+test("formatCheck: background results carry the driver-edits caveat; no deletions, no flag", () => {
+  const check = formatCheck({ write: true, verify: "true" }, { post: { command: "true", exitCode: 0, output: "" }, diffStat: " a.txt | 1 +\n 1 file changed, 1 insertion(+)", background: true });
+  assert.match(check.header, /verify passed \(exit 0\) · 1 file changed, 1 insertion\(\+\)$/);
+  assert.match(check.details, /driver's own edits/);
+});
+
+test("formatCheck: a killed verify and a missing repo are named", () => {
+  const check = formatCheck({ write: true, verify: "npm test" }, { post: { command: "npm test", exitCode: null, output: "" }, noDiff: "no diff (not a git repository, or the snapshot failed)" });
+  assert.match(check.header, /VERIFY FAILED \(no exit code: killed or failed to start\) · no diff/);
+  assert.equal(check.verifyExit, null);
+});
+
+test("formatCheck: a failed dispatch skips the verify run", () => {
+  const check = formatCheck({ write: true, verify: "npm test" }, {});
+  assert.match(check.header, /UNVERIFIED: dispatch failed, verify not run · no files changed/);
+});
+
+test("verify gate: writing dispatch re-runs brief.verify and reports the failure and the diff", async () => {
+  const repo = gitRepo();
+  let input = "";
+  const result = await runDispatch(opts({
+    cwd: repo,
+    brief: { ...BRIEF, verify: "echo checked; exit 3" },
+    exec: async (_argv, options) => {
+      input = options.input;
+      writeFileSync(join(repo, "a.txt"), "one\n");
+      return { output: "done, all good", exitCode: 0 };
+    },
+  }));
+  assert.equal(result.ok, true, "a failed verify keeps the dispatch ok");
+  assert.match(input, /## Verify\nWhen you finish, alloyd runs `echo checked; exit 3`/);
+  assert.equal(result.check?.verifyExit, 3);
+  assert.match(result.check?.header ?? "", /VERIFY FAILED \(exit 3\) · 1 file changed, 2 deletions\(-\) ⚠/);
+  assert.match(result.check?.details ?? "", /\$ echo checked; exit 3 {2}\(exit 3\)\n\nchecked/);
+  assert.match(result.check?.details ?? "", /a\.txt \| 2 --/);
+});
+
+test("verify gate: an unchanged tree says so, and a dispatch with no verify is UNVERIFIED", async () => {
+  const repo = gitRepo();
+  const result = await runDispatch(opts({ cwd: repo, exec: async () => ({ output: "nothing to do", exitCode: 0 }) }));
+  assert.equal(result.check?.header, "[alloyd check] UNVERIFIED: no brief.verify · no files changed");
+});
+
+test("verify gate: a read-only role gets the verify output before it runs", async () => {
+  const repo = gitRepo();
+  let input = "";
+  const result = await runDispatch(opts({
+    role: "reviewer",
+    cwd: repo,
+    brief: { ...BRIEF, verify: "echo suite-output; exit 1" },
+    exec: async (_argv, options) => {
+      input = options.input;
+      return { output: "review notes", exitCode: 0 };
+    },
+  }));
+  assert.match(input, /Tests were already run by alloyd; output below\. Do not run commands that write\.\n\$ echo suite-output; exit 1 {2}\(exit 1\)\nsuite-output/);
+  assert.doesNotMatch(input, /## Verify\nWhen you finish/);
+  assert.match(result.check?.header ?? "", /read-only · checks run before the review \(exit 1\) · no files changed/);
+});
+
+test("verify gate: a dispatch that dies still reports the diff but skips the re-run", async () => {
+  const repo = gitRepo();
+  const result = await runDispatch(opts({
+    cwd: repo,
+    brief: { ...BRIEF, verify: "touch ran-verify" },
+    exec: async () => {
+      writeFileSync(join(repo, "b.txt"), "new\n");
+      throw new Error("dispatch timed out after 1ms");
+    },
+  }));
+  assert.equal(result.ok, false);
+  assert.match(result.check?.header ?? "", /UNVERIFIED: dispatch failed, verify not run · 1 file changed, 1 insertion\(\+\)$/);
+  assert.equal(existsSync(join(repo, "ran-verify")), false);
+});
+
+test("agent-job prompts carry no gate", async () => {
+  const prepared = await prepareDispatch(opts({ brief: undefined, prompt: "raw prompt" }));
+  assert.ok(!("ok" in prepared));
+  if ("ok" in prepared) return;
+  assert.equal(prepared.gate, undefined);
+});
+
+test("verify gate: a vendor that exits nonzero gets the diff but no verify re-run", async () => {
+  const repo = gitRepo();
+  const result = await runDispatch(opts({
+    cwd: repo,
+    brief: { ...BRIEF, verify: "touch ran-verify" },
+    exec: async () => ({ output: "partial", exitCode: 143 }),
+  }));
+  assert.equal(result.ok, false);
+  assert.match(result.check?.header ?? "", /UNVERIFIED: dispatch failed, verify not run/);
+  assert.equal(existsSync(join(repo, "ran-verify")), false);
+});
+
+test("verify gate: a cancel during the read-only pre-run stops the vendor launch", async () => {
+  const prepared = await prepareDispatch(opts({ role: "reviewer", brief: { ...BRIEF, verify: "true" } }));
+  assert.ok(!("ok" in prepared));
+  if ("ok" in prepared) return;
+  let launched = false;
+  const result = await executeDispatch(prepared, {
+    cancelled: () => true,
+    exec: async () => {
+      launched = true;
+      return { output: "x", exitCode: 0 };
+    },
+  });
+  assert.equal(launched, false);
+  assert.equal(result.ok, false);
+  assert.match(result.error ?? "", /cancelled/);
+});
+
+test("runVerify kills the whole group: an ignored TERM and a backgrounded child both die", async () => {
+  const pidFile = join(dir, "bg.pid");
+  const overrun = await runVerify(`trap '' TERM; sleep 5 & echo $! > ${pidFile}; sleep 5`, dir, { limitMs: 300 });
+  assert.equal(overrun.exitCode, null);
+  assert.match(overrun.output, /verify killed after 300ms/);
+  const background = Number(readFileSync(pidFile, "utf8"));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.throws(() => process.kill(background, 0), "the backgrounded sleep must be gone");
+
+  const left = await runVerify(`sleep 5 >/dev/null 2>&1 & echo $! > ${pidFile}`, dir);
+  assert.equal(left.exitCode, 0);
+  const leftover = Number(readFileSync(pidFile, "utf8"));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.throws(() => process.kill(leftover, 0), "a child left running after the shell exits must be gone");
+});
+
+test("runVerify keeps UTF-8 split across writes and the tail of huge output", async () => {
+  const split = await runVerify(`printf '\\342\\234'; sleep 0.1; printf '\\223 done'`, dir);
+  assert.equal(split.output, "✓ done");
+  const big = await runVerify(`head -c 3000000 /dev/zero | tr '\\0' a; echo; echo LAST_LINE`, dir);
+  assert.match(big.output, /bytes dropped/);
+  assert.match(big.output, /LAST_LINE\n$/);
+});
+
+test("parseBrief-level validation reaches the dispatch: a NUL in verify is refused", async () => {
+  const result = await runDispatch(opts({ brief: { ...BRIEF, verify: "true\u0000" }, exec: async () => ({ output: "x", exitCode: 0 }) }));
+  assert.equal(result.ok, false);
+  assert.match(result.error ?? "", /verify/);
 });

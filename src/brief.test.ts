@@ -45,3 +45,9 @@ test("renderBrief tells the subagent to locate files itself when none are named"
   assert.match(rendered, /## Files\n_\(none specified — locate the relevant files yourself before starting\.\)_/);
   assert.doesNotMatch(rendered, /Read the files above first/);
 });
+
+test("parseBrief accepts an optional verify command and rejects a blank one", () => {
+  assert.equal(parseBrief({ ...BRIEF, verify: "npm test" }).verify, "npm test");
+  assert.throws(() => parseBrief({ ...BRIEF, verify: "  " }), /verify/);
+  assert.throws(() => parseBrief({ ...BRIEF, verify: 3 }), /verify/);
+});

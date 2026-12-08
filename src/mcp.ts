@@ -44,18 +44,25 @@ function text(body: string, isError = false): Text {
   return isError ? { isError: true, content: [{ type: "text", text: body }] } : { content: [{ type: "text", text: body }] };
 }
 
+// The check line goes right under the route so a failed verify can't hide
+// below the delegate's report; its sections go after the report.
+function withCheck(body: { head: string; middle: string; tail: string }, check: { header: string; details: string } | undefined): string {
+  if (!check) return `${body.head}${body.middle}${body.tail}`;
+  return `${body.head}${check.header}\nThe report below is the delegate's own account: treat it as a lead.\n\n${body.middle}${check.details ? `\n\n${check.details}` : ""}${body.tail}`;
+}
+
 function formatDispatchResult(result: DispatchResult, dryRun = false): Text {
   const summary = result.route ? `${formatRouteSummary(result.route, result.reason, { cwd: result.cwd, warnings: result.warnings })}\n` : "";
   if (result.keepInSession) return text(`${summary}${result.error ?? ""}`);
   const log = result.logFile ? `\n(full log: ${result.logFile})` : "";
   if (!result.ok || !result.route) {
     const output = result.output ? `${result.output}\n` : "";
-    return text(`${summary}${output}${result.error ?? "dispatch failed"}${log}`, true);
+    return text(withCheck({ head: summary, middle: `${output}${result.error ?? "dispatch failed"}`, tail: log }, result.check), true);
   }
   if (dryRun) {
     return text(JSON.stringify({ command: result.command, route: result.route, reason: result.reason, cwd: result.cwd, warnings: result.warnings }, null, 2));
   }
-  return text(`${summary}${result.output ?? ""}${log}`);
+  return text(withCheck({ head: summary, middle: result.output ?? "", tail: log }, result.check));
 }
 
 function durationSeconds(record: JobRecord, now = Date.now()): number {
@@ -75,7 +82,8 @@ function formatRecord(record: JobRecord): Text {
   } catch {
     // No log: killed before any output, or swept.
   }
-  return text([head, output, error, `(full log: ${record.logFile})`].filter(Boolean).join("\n"), record.status !== "done");
+  const body = [output, error].filter(Boolean).join("\n");
+  return text(withCheck({ head: `${head}\n`, middle: body, tail: `\n(full log: ${record.logFile})` }, record.check), record.status !== "done");
 }
 
 function directoryError(cwd: string | undefined): string | undefined {
@@ -101,6 +109,9 @@ server.registerTool(
         ),
         constraints: z.string().describe("Boundaries the work must respect — what not to change, style, invariants."),
         acceptance: z.string().describe("How to tell the work is done and correct."),
+        verify: z.string().optional().describe(
+          "A shell command that checks the work, e.g. `npm test`. alloyd runs it itself in cwd: after the dispatch for writing roles, before it for read-only roles (the reviewer gets the output). Without it, a writing dispatch comes back marked UNVERIFIED.",
+        ),
       }),
       cwd: z.string().optional().describe("Absolute folder the vendor runs in; pass the session's folder. Default: the server's working directory."),
       dry_run: z.boolean().optional(),
@@ -152,7 +163,8 @@ server.registerTool(
           // An unrecorded pid only costs cancel; the run goes on.
         }
       };
-      void executeDispatch(prepared, { jobId: id, onSpawn }).then((result) => {
+      const cancelled = (): boolean => isCancelled(id) || readJob(id)?.status === "cancelled";
+      void executeDispatch(prepared, { jobId: id, onSpawn, background: true, cancelled }).then((result) => {
         results.set(id, result);
         mine.delete(id);
         releaseSlot(id); // before the terminal write: see runAgentJob
@@ -160,7 +172,12 @@ server.registerTool(
           // Cancel wins; "lost" is overwritten (another process may have
           // reconciled it in the gap after the child exited).
           if (isCancelled(id) || readJob(id)?.status === "cancelled") return;
-          updateJob(id, { status: result.ok ? "done" : "failed", endedAt: Date.now(), error: result.ok ? undefined : result.error });
+          updateJob(id, {
+            status: result.ok ? "done" : "failed",
+            endedAt: Date.now(),
+            error: result.ok ? undefined : result.error,
+            ...(result.check ? { check: { header: result.check.header, details: result.check.details } } : {}),
+          });
         } catch {
           // A record write failure must not crash the server.
         }

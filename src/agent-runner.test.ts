@@ -36,7 +36,8 @@ process.env.ALLOYD_HOME = home;
 process.env.ALLOYD_CONFIG = join(dir, "config.json");
 process.env.ALLOYD_NO_GROUNDING = "1";
 
-const { deliverableJobs, runAgentJob, snapshotTree } = await import("./agent-job.ts");
+const { deliverableJobs, runAgentJob } = await import("./agent-job.ts");
+const { snapshotTree } = await import("./pipeline.ts");
 const { cancelJob, createJob, isAlive, readJob, reserveSlot } = await import("./jobs.ts");
 
 after(() => rmSync(dir, { recursive: true, force: true }));

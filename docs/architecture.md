@@ -116,6 +116,16 @@ the whole tree. Status and the route line warn when a band's Codex model is
 missing or legacy in `codex debug models` (cached 24 h) or the config's
 `calibrated` date is over 90 days old.
 
+**Checking the result.** A brief may carry `verify`, a shell command. For a
+writing role, `executeDispatch` snapshots the git tree before the run, re-runs
+`verify` after it (async, its own process group, 10-min cap) and diffs the
+tree against the snapshot; a read-only role gets the `verify` output in its
+prompt instead. The result leads with one `[alloyd check]` line (verify exit,
+diff summary, deletions flagged), so a failed check cannot hide under the
+delegate's report. A dispatch that dies before exiting gets the diff but no
+re-run. Agent jobs (interception) pass a rendered prompt, not a brief, and keep
+their own checks.
+
 **Grounding the cold subagent.** Two levers cut how much a cold dispatch must
 explore before it can work. (1) The rendered brief instructs the subagent to
 read *only* the listed `files` and not re-explore, so a narrow `files` list is
@@ -238,6 +248,17 @@ stay-with-warn rather than a failed dispatch.
 - **Tradeoff:** The model classifies the role on the fly instead of a skill
   pre-labeling it — mitigated by the router accepting task text and suggesting a
   role.
+
+### Explicit dispatch reports alloyd's own check (0.3.0)
+- **What:** The `dispatch` brief takes an optional `verify` command. alloyd
+  runs it and diffs the tree; the result opens with that check, ahead of the
+  delegate's report. No `verify` still runs, flagged UNVERIFIED. A failed
+  verify is reported, not turned into a failed dispatch.
+- **Why:** The delegate's report is its own claim. A delegate can pass its
+  stated checks while deleting tests it was never shown; an executed check and
+  a diff with deletions flagged are what the driver can trust without reading
+  the work back. Refusing a brief with no `verify` would block work with no
+  runnable check (docs, config), so the flag is the cost instead.
 
 ### Delegate as usual; the Verify line is the opt-in (0.2.0)
 - **What:** The ambient rule no longer asks the model to pick a lane. It

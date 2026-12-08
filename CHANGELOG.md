@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-08
+
+### Added
+- The `dispatch` brief takes an optional `verify` shell command. alloyd runs it itself (after the dispatch for writing roles, before it for read-only roles) and opens the result with an `[alloyd check]` line: the verify exit code and a `git diff --stat` summary with deletions flagged. A writing dispatch with no `verify` is marked UNVERIFIED.
+
 ## [0.2.1] - 2026-12-08
 
 ### Fixed
