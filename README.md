@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="Alloy'd" width="440" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.svg">
+  <img src="docs/banner-light.svg" alt="Alloy'd" width="440" />
+</picture>
 
 **A local router that spreads one coding workload across your own Claude and ChatGPT subscriptions, while each provider continues to meter and enforce its own limits.**
 
