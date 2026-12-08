@@ -254,6 +254,11 @@ export function extractFileChanges(text) {
     }
     return [...paths];
 }
+// Shell commands can edit files that leave no file_change event (and, under
+// workspace-write, outside the repo in /tmp or $TMPDIR, where no snapshot sees them).
+export function countShellCommands(text) {
+    return codexEvents(text).filter((event) => event.type === "item.completed" && event.item?.type === "command_execution").length;
+}
 export async function prepareDispatch(opts) {
     let route;
     let reason = "";

@@ -31997,11 +31997,11 @@ function formatDispatchResult(result, dryRun = false) {
   }
   return text(`${summary}${result.output ?? ""}${log}`);
 }
-function ageSeconds(record2, now = Date.now()) {
+function durationSeconds(record2, now = Date.now()) {
   return Math.floor(((record2.endedAt ?? now) - record2.startedAt) / 1e3);
 }
 function formatRecord(record2) {
-  const head = `${record2.id} ${record2.status} (${ageSeconds(record2)}s, ${record2.role} \u2192 ${record2.vendor}/${record2.model}, ${record2.source})`;
+  const head = `${record2.id} ${record2.status} (${durationSeconds(record2)}s, ${record2.role} \u2192 ${record2.vendor}/${record2.model}, ${record2.source})`;
   if (record2.status === "starting" || record2.status === "running") return text(head);
   const error51 = record2.error ? `error: ${record2.error}` : "";
   if (record2.source === "agent") {
@@ -32195,7 +32195,7 @@ server.registerTool(
       role: job.role,
       route: `${job.vendor}/${job.model}`,
       status: job.status,
-      ageSeconds: ageSeconds(job),
+      durationSeconds: durationSeconds(job),
       cwd: job.cwd,
       logFile: job.logFile,
       reportFile: job.reportFile

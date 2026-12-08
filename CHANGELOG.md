@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-08
+
+### Fixed
+- A failed intercepted call is re-run on Claude only when Codex ran no shell commands. Shell edits leave no file-change event and, outside the repo, no trace in the tree snapshot, so the call could run twice.
+- Job reports count Codex's shell commands next to the patched-file count.
+
+### Changed
+- The `status` JSON field `ageSeconds` is now `durationSeconds`: it always held the run's duration.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added

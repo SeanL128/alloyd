@@ -42,11 +42,11 @@ function formatDispatchResult(result, dryRun = false) {
     }
     return text(`${summary}${result.output ?? ""}${log}`);
 }
-function ageSeconds(record, now = Date.now()) {
+function durationSeconds(record, now = Date.now()) {
     return Math.floor(((record.endedAt ?? now) - record.startedAt) / 1000);
 }
 function formatRecord(record) {
-    const head = `${record.id} ${record.status} (${ageSeconds(record)}s, ${record.role} → ${record.vendor}/${record.model}, ${record.source})`;
+    const head = `${record.id} ${record.status} (${durationSeconds(record)}s, ${record.role} → ${record.vendor}/${record.model}, ${record.source})`;
     if (record.status === "starting" || record.status === "running")
         return text(head);
     const error = record.error ? `error: ${record.error}` : "";
@@ -254,7 +254,7 @@ server.registerTool("status", {
         role: job.role,
         route: `${job.vendor}/${job.model}`,
         status: job.status,
-        ageSeconds: ageSeconds(job),
+        durationSeconds: durationSeconds(job),
         cwd: job.cwd,
         logFile: job.logFile,
         reportFile: job.reportFile,

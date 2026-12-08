@@ -1,6 +1,6 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,11 +11,19 @@ const dir = mkdtempSync(join(tmpdir(), "alloyd-runner-"));
 const home = join(dir, "home");
 const work = join(dir, "work"); // not a git repo: no snapshot, no diff
 mkdirSync(work, { recursive: true });
+const repo = join(dir, "repo"); // a git repo, so the tree snapshot works
+mkdirSync(repo, { recursive: true });
+execFileSync("git", ["init", "-q"], { cwd: repo });
+writeFileSync(join(repo, "a.txt"), "a\n");
 writeFileSync(join(dir, "fake.mjs"), `
 let input = "";
 process.stdin.on("data", (d) => (input += d)).on("end", () => {
   if (process.argv[2] === "slow") setTimeout(() => {}, 30_000);
   else if (process.argv[2] === "fail") process.exit(3);
+  else if (process.argv[2] === "shell-fail") {
+    console.log(JSON.stringify({ type: "item.completed", item: { type: "command_execution", command: "sed -i x /tmp/elsewhere.js" } }));
+    process.exit(3);
+  }
   else console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "fake report: " + input.length } }));
 });
 `);
@@ -28,24 +36,25 @@ process.env.ALLOYD_HOME = home;
 process.env.ALLOYD_CONFIG = join(dir, "config.json");
 process.env.ALLOYD_NO_GROUNDING = "1";
 
-const { deliverableJobs, runAgentJob } = await import("./agent-job.ts");
+const { deliverableJobs, runAgentJob, snapshotTree } = await import("./agent-job.ts");
 const { cancelJob, createJob, isAlive, readJob, reserveSlot } = await import("./jobs.ts");
 
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-function setup(id: string, model: string, session?: string): void {
+function setup(id: string, model: string, session?: string, cwd = work): void {
   mkdirSync(join(home, "jobs"), { recursive: true });
   const specFile = join(home, "jobs", `${id}.spec.json`);
   writeFileSync(specFile, JSON.stringify({
-    call: { subagentType: "grunt", prompt: "do the thing", cwd: work },
+    call: { subagentType: "grunt", prompt: "do the thing", cwd },
     route: { role: "grunt", vendor: "codex", model, effort: "medium" },
     role: "grunt",
     write: true,
-    runCwd: work,
+    runCwd: cwd,
+    snapshot: snapshotTree(cwd),
   }));
   createJob({
     id, session, source: "agent", role: "grunt", vendor: "codex", model, effort: "medium", status: "starting", startedAt: Date.now(),
-    cwd: work, logFile: join(home, "logs", `${id}.log`), reportFile: join(home, "reports", `${id}.md`), specFile,
+    cwd, logFile: join(home, "logs", `${id}.log`), reportFile: join(home, "reports", `${id}.md`), specFile,
   });
   mkdirSync(join(home, "reports"), { recursive: true });
 }
@@ -108,4 +117,26 @@ test("a failure with no snapshot says why it was not re-run on Claude", async ()
   const [item] = deliverableJobs("s-fail", { holdPercent: 95 }).deliver;
   assert.equal(item?.fallback, undefined);
   assert.match(String(item?.noFallback), /could not snapshot/);
+});
+
+test("a failure with no commands and an unchanged tree falls back to Claude", async () => {
+  const id = `${Date.now().toString(36)}-fb`;
+  setup(id, "fail", "s-fb", repo);
+  await runAgentJob(id);
+  const record = readJob(id);
+  assert.equal(record?.status, "failed");
+  assert.equal(record?.fallbackOk, true, String(record?.noFallback));
+});
+
+test("a failure after shell commands is not re-run on Claude, and the report counts them", async () => {
+  // The edit may have landed outside the repo (/tmp under workspace-write), where no snapshot sees it.
+  const id = `${Date.now().toString(36)}-sh`;
+  setup(id, "shell-fail", "s-sh", repo);
+  await runAgentJob(id);
+  const record = readJob(id);
+  assert.equal(record?.status, "failed");
+  assert.equal(record?.fallbackOk, false);
+  assert.match(String(record?.noFallback), /ran 1 shell command/);
+  assert.match(readFileSync(record!.reportFile!, "utf8"), /0 file\(s\) patched · 1 shell command\(s\)/);
+  assert.equal(deliverableJobs("s-sh", { holdPercent: 95 }).deliver[0]?.fallback, undefined);
 });

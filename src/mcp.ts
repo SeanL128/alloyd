@@ -58,12 +58,12 @@ function formatDispatchResult(result: DispatchResult, dryRun = false): Text {
   return text(`${summary}${result.output ?? ""}${log}`);
 }
 
-function ageSeconds(record: JobRecord, now = Date.now()): number {
+function durationSeconds(record: JobRecord, now = Date.now()): number {
   return Math.floor(((record.endedAt ?? now) - record.startedAt) / 1000);
 }
 
 function formatRecord(record: JobRecord): Text {
-  const head = `${record.id} ${record.status} (${ageSeconds(record)}s, ${record.role} → ${record.vendor}/${record.model}, ${record.source})`;
+  const head = `${record.id} ${record.status} (${durationSeconds(record)}s, ${record.role} → ${record.vendor}/${record.model}, ${record.source})`;
   if (record.status === "starting" || record.status === "running") return text(head);
   const error = record.error ? `error: ${record.error}` : "";
   if (record.source === "agent") {
@@ -275,7 +275,7 @@ server.registerTool(
       role: job.role,
       route: `${job.vendor}/${job.model}`,
       status: job.status,
-      ageSeconds: ageSeconds(job),
+      durationSeconds: durationSeconds(job),
       cwd: job.cwd,
       logFile: job.logFile,
       reportFile: job.reportFile,

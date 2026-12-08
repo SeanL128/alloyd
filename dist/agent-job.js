@@ -5,7 +5,7 @@ import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildArgv, resolveRoute, settings, substitute } from "./config.js";
 import { activeJobs, alloydHome, createJob, isCancelled, isDelivered, listJobs, processStart, readJob, releaseSlot, removeWorktree, reserveSlot, updateJob, newJobId } from "./jobs.js";
-import { capOutput, executeDispatch, extractFileChanges, loadConfig, readUsageNow } from "./pipeline.js";
+import { capOutput, countShellCommands, executeDispatch, extractFileChanges, loadConfig, readUsageNow } from "./pipeline.js";
 import { buildGroundingPack } from "./grounding.js";
 import { verifyVendor } from "./preflight.js";
 import { known, maxUsed } from "./usage.js";
@@ -350,6 +350,7 @@ export async function runAgentJob(id) {
             },
         });
         const files = extractFileChanges(result.rawOutput ?? "").map((path) => toRelative(spec.runCwd, path));
+        const commands = countShellCommands(result.rawOutput ?? "");
         let verify;
         if (spec.write && spec.verify) {
             const run = runVerify(spec.verify, spec.runCwd);
@@ -375,14 +376,16 @@ export async function runAgentJob(id) {
         if (diffStat)
             sections.push(`## Files changed since launch\n${diffStat}`);
         const deletions = /(\d+) deletions?\(-\)/.exec(diffStat)?.[1];
-        const fallbackOk = !result.ok && files.length === 0 && treeUnchanged;
+        const fallbackOk = !result.ok && files.length === 0 && commands === 0 && treeUnchanged;
         const noFallback = result.ok || fallbackOk || files.length > 0
             ? undefined
-            : spec.snapshot === undefined || now === undefined
-                ? "alloyd could not snapshot the working tree (is it a git repository?), so it could not show Codex left no edits"
-                : "the working tree changed since launch (Codex may have edited through the shell, or the session edited meanwhile)";
+            : commands > 0
+                ? `Codex ran ${commands} shell command(s), which may have edited files alloyd can't see`
+                : spec.snapshot === undefined || now === undefined
+                    ? "alloyd could not snapshot the working tree (is it a git repository?), so it could not show Codex left no edits"
+                    : "the working tree changed since launch (Codex may have edited through the shell, or the session edited meanwhile)";
         const verifyText = verify.skipped ? "no tests run" : `verify exit ${verify.exitCode}`;
-        const header = `[alloyd] ${spec.call.subagentType} ran on ${spec.route.vendor}/${spec.route.model} (${spec.route.effort}) · ${result.ok ? "completed" : `FAILED: ${result.error}`} · ${verifyText} · ${files.length} file(s) patched${deletions ? ` · ${deletions} deletions` : ""}${spec.write ? "" : " · read-only"}`;
+        const header = `[alloyd] ${spec.call.subagentType} ran on ${spec.route.vendor}/${spec.route.model} (${spec.route.effort}) · ${result.ok ? "completed" : `FAILED: ${result.error}`} · ${verifyText} · ${files.length} file(s) patched${commands ? ` · ${commands} shell command(s)` : ""}${deletions ? ` · ${deletions} deletions` : ""}${spec.write ? "" : " · read-only"}`;
         const worktreeNote = record.worktree ? `\nWorktree: ${record.worktree.path} (branch ${record.worktree.branch})` : "";
         const report = [
             `${header}${worktreeNote}`,
