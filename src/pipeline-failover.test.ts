@@ -11,14 +11,17 @@ const rolloutFile = join(dir, "sessions", "2026", "07", "15", "rollout-x.jsonl")
 const originalClaudeFile = process.env.ALLOYD_CLAUDE_FILE;
 const originalCodexGlob = process.env.ALLOYD_CODEX_GLOB;
 const originalConfig = process.env.ALLOYD_CONFIG;
+const originalHome = process.env.ALLOYD_HOME;
 
 process.env.ALLOYD_CLAUDE_FILE = claudeFile;
 process.env.ALLOYD_CODEX_GLOB = codexGlob;
-delete process.env.ALLOYD_CONFIG;
+// The shipped default, never the user's ~/.claude/alloyd/active.json fallback.
+process.env.ALLOYD_CONFIG = join(import.meta.dirname, "..", "config", "default.json");
+process.env.ALLOYD_HOME = join(dir, "home");
 
 // This file has its own node --test process, so these module-level env overrides
 // are set before pipeline.ts is imported and cannot race static imports elsewhere.
-const { runDispatch } = await import("./pipeline.ts");
+const { readUsageNow, runDispatch } = await import("./pipeline.ts");
 
 const BRIEF = {
   goal: "Ship failover coverage",
@@ -54,6 +57,8 @@ after(() => {
   else process.env.ALLOYD_CODEX_GLOB = originalCodexGlob;
   if (originalConfig === undefined) delete process.env.ALLOYD_CONFIG;
   else process.env.ALLOYD_CONFIG = originalConfig;
+  if (originalHome === undefined) delete process.env.ALLOYD_HOME;
+  else process.env.ALLOYD_HOME = originalHome;
 });
 
 test("routes hot Claude usage to the equal-band Codex model from usage files", async () => {
@@ -64,16 +69,18 @@ test("routes hot Claude usage to the equal-band Codex model from usage files", a
     brief: BRIEF,
     dryRun: true,
     probe: false,
+    driver: null,
+    staleness: false,
     verify: () => ({ ok: true, reason: "" }),
   });
 
   assert.equal(result.ok, true);
   assert.ok(result.route);
   assert.equal(result.route.vendor, "codex");
-  assert.equal(result.route.model, "gpt-6.1-terra");
+  assert.equal(result.route.model, "gpt-6.2-sol");
   assert.match(result.reason, /substituting/);
   assert.match(result.command, /codex exec/);
-  assert.match(result.command, /gpt-6\.1-terra/);
+  assert.match(result.command, /gpt-6\.2-sol/);
 });
 
 test("keeps the planner on Claude when both file-backed meters are cool", async () => {
@@ -84,11 +91,25 @@ test("keeps the planner on Claude when both file-backed meters are cool", async 
     brief: BRIEF,
     dryRun: true,
     probe: false,
+    driver: null,
+    staleness: false,
     verify: () => ({ ok: true, reason: "" }),
   });
 
   assert.equal(result.ok, true);
   assert.ok(result.route);
   assert.equal(result.route.vendor, "claude");
-  assert.equal(result.route.model, "claude-sonnet-5-5");
+  assert.equal(result.route.model, "claude-opus-5-5");
+});
+
+test("a TTL-stale file reading is carried while its window has not reset", () => {
+  writeUsage(30, 10);
+  const old = Date.now() / 1000 - 3600;
+  writeFileSync(claudeFile, JSON.stringify({
+    ts: old,
+    rate_limits: { five_hour: { used_percentage: 30, resets_at: new Date(Date.now() + 3_600_000).toISOString() } },
+  }));
+  const { claude } = readUsageNow();
+  assert.equal(claude.stale, false);
+  assert.equal(claude.carried, true);
 });

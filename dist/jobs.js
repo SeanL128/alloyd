@@ -1,0 +1,339 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+const DAY_MS = 24 * 60 * 60 * 1000;
+export function alloydHome() {
+    return process.env.ALLOYD_HOME ?? join(homedir(), ".claude", "alloyd");
+}
+export function jobsDir() {
+    return join(alloydHome(), "jobs");
+}
+function recordPath(id) {
+    return join(jobsDir(), `${id}.json`);
+}
+export function newJobId() {
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+export function writeJob(record) {
+    mkdirSync(jobsDir(), { recursive: true });
+    const tmp = `${recordPath(record.id)}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(record, null, 2));
+    renameSync(tmp, recordPath(record.id));
+}
+// Exclusive create: two launches racing for the last cap slot can't both win,
+// because each reserves its own file before counting.
+export function createJob(record) {
+    mkdirSync(jobsDir(), { recursive: true });
+    const fd = openSync(recordPath(record.id), "wx");
+    try {
+        writeFileSync(fd, JSON.stringify(record, null, 2));
+    }
+    finally {
+        closeSync(fd);
+    }
+}
+export function readJob(id) {
+    try {
+        return JSON.parse(readFileSync(recordPath(id), "utf8"));
+    }
+    catch {
+        return undefined;
+    }
+}
+export function updateJob(id, patch) {
+    const record = readJob(id);
+    if (!record)
+        return undefined;
+    const next = { ...record, ...patch };
+    writeJob(next);
+    return next;
+}
+// Exclusive create of <id>.delivered: exactly one caller wins, whichever
+// process it is in. The marker is the truth (isDelivered); the record's field
+// is a hint for status, and a concurrent record write can drop it.
+export function isDelivered(id) {
+    return existsSync(join(jobsDir(), `${id}.delivered`));
+}
+// A cancel leaves <id>.cancel before it touches the record, and every writer
+// that could start work checks for it AFTER its own write. A status write alone
+// can be overwritten by a writer that read the record just before it.
+export function isCancelled(id) {
+    return existsSync(join(jobsDir(), `${id}.cancel`));
+}
+export function claimDelivery(id) {
+    mkdirSync(jobsDir(), { recursive: true });
+    try {
+        closeSync(openSync(join(jobsDir(), `${id}.delivered`), "wx"));
+    }
+    catch (error) {
+        if (error.code === "EEXIST")
+            return false;
+        throw error;
+    }
+    updateJob(id, { delivered: true });
+    return true;
+}
+// The start time ps reports for a pid, or undefined when there is no such
+// process. Stored next to each pid so a recycled pid is never taken for the job.
+export function processStart(pid) {
+    // Fixed locale and zone: the writer and the checker may run in different environments.
+    const ps = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
+    const out = ps.status === 0 ? (ps.stdout ?? "").trim() : "";
+    return out || undefined;
+}
+export function isAlive(pid, start) {
+    if (!pid)
+        return false;
+    try {
+        process.kill(pid, 0);
+    }
+    catch (error) {
+        if (error.code !== "EPERM")
+            return false;
+    }
+    // Records written before start times were stored have none: trust the pid.
+    return start === undefined || processStart(pid) === start;
+}
+const ACTIVE = ["starting", "running"];
+const STARTING_GRACE_MS = 30_000;
+// A running record whose process is gone was killed or crashed before it could
+// write its outcome: report it as lost rather than letting it hold a cap slot.
+function reconcile(record, now) {
+    if (record.status === "running" && !isAlive(record.pid, record.pidStart)) {
+        return { ...record, status: "lost", endedAt: now, error: record.error ?? "process exited without writing an outcome" };
+    }
+    if (record.status === "starting" && now - (record.launchedAt ?? record.startedAt) > STARTING_GRACE_MS && !isAlive(record.pid, record.pidStart)) {
+        return { ...record, status: "lost", endedAt: now, error: record.error ?? "never started" };
+    }
+    return record;
+}
+// Writes "lost" only if the record still holds the status the dead process
+// left. The re-read comes after the liveness check: a dead process writes no
+// more, so a "done" it wrote before exiting is seen here and kept.
+export function settle(record, now) {
+    if (reconcile(record, now) === record)
+        return record;
+    // Judge the fresh copy, not the stale one: it may carry a launchedAt or a
+    // new pid written since.
+    const fresh = readJob(record.id);
+    if (!fresh)
+        return record;
+    const fixed = reconcile(fresh, now);
+    if (fixed !== fresh)
+        writeJob(fixed);
+    return fixed;
+}
+export function listJobs(now = Date.now()) {
+    let names;
+    try {
+        names = readdirSync(jobsDir()).filter((name) => name.endsWith(".json") && !name.endsWith(".spec.json"));
+    }
+    catch {
+        return [];
+    }
+    const records = [];
+    for (const name of names) {
+        const record = readJob(name.slice(0, -5));
+        if (!record)
+            continue;
+        records.push(settle(record, now));
+    }
+    return records.sort((a, b) => a.startedAt - b.startedAt);
+}
+export function activeJobs(filter = () => true, now = Date.now()) {
+    return listJobs(now).filter((record) => ACTIVE.includes(record.status) && filter(record));
+}
+// The marker comes first, then the record is read: a pid written before the
+// marker is killed here, and a writer after it sees the marker and stops. With
+// no record yet (a launcher still working), the marker alone stops the launch.
+export function cancelJob(id) {
+    const before = readJob(id);
+    if (before && !ACTIVE.includes(before.status))
+        return before;
+    mkdirSync(jobsDir(), { recursive: true });
+    writeFileSync(join(jobsDir(), `${id}.cancel`), "");
+    const record = readJob(id);
+    if (!record)
+        return undefined;
+    if (ACTIVE.includes(record.status)) {
+        for (const [pid, start] of [[record.vendorPid, record.vendorPidStart], [record.pid, record.pidStart]]) {
+            if (!pid || !isAlive(pid, start))
+                continue; // gone, or the pid now belongs to another process
+            try {
+                process.kill(-pid, "SIGTERM");
+            }
+            catch {
+                // Already gone.
+            }
+        }
+    }
+    if (!ACTIVE.includes(record.status))
+        return record;
+    return updateJob(id, { status: "cancelled", endedAt: Date.now(), error: record.error ?? "cancelled" });
+}
+// No --force and `branch -d`, not -D: git keeps a worktree that holds edits and
+// a branch with unmerged commits, so cleanup never throws work away.
+// True when the worktree is gone (removed now, or already).
+export function removeWorktree(worktree) {
+    if (!existsSync(worktree.path))
+        return true;
+    const repo = worktree.repo ?? worktree.path; // older records: git finds the main repo from inside
+    if (spawnSync("git", ["-C", repo, "worktree", "remove", worktree.path]).status !== 0)
+        return false;
+    spawnSync("git", ["-C", repo, "branch", "-d", worktree.branch]);
+    return true;
+}
+// Records older than a day are deleted; one still running that long is killed
+// first (a 30-minute dispatch cap means it is stuck). Its worktree goes if it
+// is clean, and any file under jobs/, logs/, reports/ or tmp/ older than a day
+// goes unless a younger record owns it (file names start with the job id).
+export function sweepJobs(now = Date.now()) {
+    const removed = [];
+    const kept = new Set();
+    for (const record of listJobs(now)) {
+        if (now - record.startedAt < DAY_MS) {
+            kept.add(record.id);
+            continue;
+        }
+        if (ACTIVE.includes(record.status))
+            cancelJob(record.id);
+        // A worktree that holds work keeps its record, so status still points at it.
+        if (record.worktree && !removeWorktree(record.worktree)) {
+            kept.add(record.id);
+            continue;
+        }
+        rmSync(recordPath(record.id), { force: true });
+        removed.push(record.id);
+    }
+    for (const dir of [jobsDir(), ...["logs", "reports", "tmp"].map((name) => join(alloydHome(), name))]) {
+        let names;
+        try {
+            names = readdirSync(dir);
+        }
+        catch {
+            continue;
+        }
+        for (const name of names) {
+            if (kept.has(name.split(".")[0] ?? ""))
+                continue;
+            const path = join(dir, name);
+            try {
+                if (now - statSync(path).mtimeMs > DAY_MS)
+                    rmSync(path, { force: true });
+            }
+            catch {
+                // Gone already, or a folder: leave it.
+            }
+        }
+    }
+    return removed;
+}
+// Codex cap (maxCodexJobs): slot files slots/0..cap-1, each taken by exclusive
+// create and holding the job id. A slot whose job is no longer active is
+// reclaimed, so a crashed job can't hold one for a day.
+function slotPath(n) {
+    return join(alloydHome(), "slots", String(n));
+}
+// Reserve and release run under slots/.lock (mkdir is atomic), so a reclaim's
+// read-then-rm can't interleave with another launch's create or a release.
+// ponytail: a lock older than 10 s is taken for a crashed holder and broken.
+function withSlotLock(fn) {
+    const lock = join(alloydHome(), "slots", ".lock");
+    mkdirSync(join(alloydHome(), "slots"), { recursive: true });
+    for (let attempt = 0;; attempt++) {
+        try {
+            mkdirSync(lock);
+            break;
+        }
+        catch (error) {
+            if (error.code !== "EEXIST")
+                throw error;
+            try {
+                if (Date.now() - statSync(lock).mtimeMs > 10_000)
+                    rmSync(lock, { recursive: true, force: true });
+            }
+            catch {
+                // Released meanwhile.
+            }
+            if (attempt > 400)
+                throw new Error("the Codex slot lock stayed busy");
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+        }
+    }
+    try {
+        return fn();
+    }
+    finally {
+        rmSync(lock, { recursive: true, force: true });
+    }
+}
+export function reserveSlot(jobId, cap, now = Date.now()) {
+    return withSlotLock(() => reserveSlotLocked(jobId, cap, now));
+}
+function reserveSlotLocked(jobId, cap, now) {
+    for (let n = 0; n < cap; n++) {
+        for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+                const fd = openSync(slotPath(n), "wx");
+                writeFileSync(fd, jobId);
+                closeSync(fd);
+                return n;
+            }
+            catch {
+                let holder = "";
+                try {
+                    holder = readFileSync(slotPath(n), "utf8").trim();
+                }
+                catch {
+                    continue; // freed between our create and read: retry
+                }
+                const record = holder ? readJob(holder) : undefined;
+                if (record) {
+                    if (ACTIVE.includes(reconcile(record, now).status))
+                        break; // genuinely busy
+                }
+                else {
+                    // No record yet: a launch in progress (the slot comes just before the
+                    // record), or one that died first. Reclaim past the grace period, timed
+                    // from the slot file: one left empty by a death mid-write has no id.
+                    let age;
+                    try {
+                        age = now - statSync(slotPath(n)).mtimeMs;
+                    }
+                    catch {
+                        continue; // freed meanwhile: retry
+                    }
+                    if (!(age > STARTING_GRACE_MS))
+                        break;
+                }
+                rmSync(slotPath(n), { force: true });
+            }
+        }
+    }
+    return undefined;
+}
+// Every slot file, not just 0..cap-1: the cap may have changed since the job took one.
+export function releaseSlot(jobId) {
+    let names;
+    try {
+        names = readdirSync(join(alloydHome(), "slots")).filter((name) => name !== ".lock");
+    }
+    catch {
+        return;
+    }
+    if (names.length > 0)
+        withSlotLock(() => releaseLocked(jobId, names));
+}
+function releaseLocked(jobId, names) {
+    for (const name of names) {
+        const path = join(alloydHome(), "slots", name);
+        try {
+            if (readFileSync(path, "utf8").trim() === jobId)
+                rmSync(path, { force: true });
+        }
+        catch {
+            // Not ours or already gone.
+        }
+    }
+}

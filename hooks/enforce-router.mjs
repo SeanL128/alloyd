@@ -13,10 +13,20 @@ try {
   const INVOKE =
     /(?:^|[;&|]|\$\(|`|\n)\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:codex\s+exec\b|claude\s+(?:-p|--print)\b)/;
 
+  // Heredoc bodies and quoted strings are data (scripts, notes, commit
+  // messages), not invocations. A double-quoted string keeps its text when it
+  // holds a $( or backtick substitution, which the shell does run.
+  // ponytail: no escape handling inside single quotes and no nested heredocs.
+  const strip = (text) =>
+    text
+      .replace(/<<-?[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, "<<heredoc")
+      .replace(/'[^']*'/g, "''")
+      .replace(/"(?:[^"\\]|\\.)*"/g, (quoted) => (/\$\(|`/.test(quoted) ? quoted : '""'));
+
   if (
     typeof command === "string" &&
     !process.env.ALLOYD_DISPATCH &&
-    INVOKE.test(command)
+    INVOKE.test(strip(command))
   ) {
     console.log(JSON.stringify({
       hookSpecificOutput: {

@@ -1,0 +1,238 @@
+import { test, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { activeJobs, cancelJob, claimDelivery, createJob, isAlive, isCancelled, isDelivered, jobsDir, listJobs, processStart, readJob, releaseSlot, reserveSlot, settle, sweepJobs, updateJob, type JobRecord } from "./jobs.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "alloyd-jobs-"));
+process.env.ALLOYD_HOME = dir;
+after(() => rmSync(dir, { recursive: true, force: true }));
+beforeEach(() => {
+  rmSync(join(dir, "jobs"), { recursive: true, force: true });
+  rmSync(join(dir, "slots"), { recursive: true, force: true });
+});
+
+const DEAD_PID = 2_000_000_000; // above any real pid: kill(pid, 0) fails with ESRCH
+
+function record(id: string, patch: Partial<JobRecord> = {}): JobRecord {
+  return { id, source: "agent", role: "grunt", vendor: "codex", model: "m", effort: "medium", status: "running", startedAt: Date.now(), cwd: dir, logFile: join(dir, `${id}.log`), ...patch };
+}
+
+test("createJob is an exclusive create; updateJob patches via temp+rename", () => {
+  createJob(record("a"));
+  assert.throws(() => createJob(record("a")), /EEXIST/);
+  updateJob("a", { status: "done", files: ["x"] });
+  assert.deepEqual([readJob("a")?.status, readJob("a")?.files], ["done", ["x"]]);
+  assert.equal(updateJob("nope", { status: "done" }), undefined);
+});
+
+test("listJobs reconciles a running record whose process is gone to lost", () => {
+  createJob(record("dead", { pid: DEAD_PID }));
+  createJob(record("live", { pid: process.pid }));
+  createJob(record("young", { status: "starting" }));
+  createJob(record("stuck", { status: "starting", startedAt: Date.now() - 60_000 }));
+  const byId = Object.fromEntries(listJobs().map((job) => [job.id, job.status]));
+  assert.deepEqual(byId, { dead: "lost", live: "running", young: "starting", stuck: "lost" });
+  assert.equal(readJob("dead")?.status, "lost", "reconciled status is written back");
+  assert.deepEqual(activeJobs().map((job) => job.id).sort(), ["live", "young"]);
+});
+
+test("cancelJob marks an active job cancelled and leaves finished ones alone", () => {
+  createJob(record("run", { status: "starting" }));
+  createJob(record("fin", { status: "done" }));
+  assert.equal(cancelJob("run")?.status, "cancelled");
+  assert.equal(cancelJob("fin")?.status, "done");
+  assert.equal(cancelJob("nope"), undefined);
+});
+
+test("sweepJobs deletes records older than a day", () => {
+  createJob(record("old", { status: "done", startedAt: Date.now() - 25 * 3600_000 }));
+  createJob(record("new", { status: "done" }));
+  assert.deepEqual(sweepJobs(), ["old"]);
+  assert.equal(existsSync(join(jobsDir(), "old.json")), false);
+  assert.ok(readJob("new"));
+});
+
+test("reserveSlot caps concurrent jobs and releaseSlot frees a slot", () => {
+  const now = Date.now();
+  const ids = [0, 1, 2].map((n) => `${now.toString(36)}-s${n}`);
+  for (const id of ids.slice(0, 2)) createJob(record(id, { pid: process.pid }));
+  assert.equal(reserveSlot(ids[0]!, 2), 0);
+  assert.equal(reserveSlot(ids[1]!, 2), 1);
+  assert.equal(reserveSlot(ids[2]!, 2), undefined, "a fresh holder without a record is a launch in progress");
+  releaseSlot(ids[0]!);
+  assert.equal(reserveSlot(ids[2]!, 2), 0);
+});
+
+test("reserveSlot reclaims a slot held by a lost job or by a stale holder with no record", () => {
+  createJob(record("gone", { pid: DEAD_PID }));
+  mkdirSync(join(dir, "slots"), { recursive: true });
+  writeFileSync(join(dir, "slots", "0"), "gone");
+  writeFileSync(join(dir, "slots", "1"), "stale-holder");
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(join(dir, "slots", "1"), old, old); // no record, past the grace: a launch that died
+  const fresh = (n: number): string => `${Date.now().toString(36)}-n${n}`; // real ids lead with their creation time
+  assert.equal(reserveSlot(fresh(1), 2), 0);
+  assert.equal(reserveSlot(fresh(2), 2), 1);
+  assert.equal(reserveSlot(fresh(3), 2), undefined);
+});
+
+test("listJobs ignores <id>.spec.json files next to the records", () => {
+  createJob(record("withspec", { status: "done" }));
+  writeFileSync(join(jobsDir(), "withspec.spec.json"), JSON.stringify({ call: {} }));
+  assert.deepEqual(listJobs().map((job) => job.id), ["withspec"]);
+  assert.deepEqual(sweepJobs(Date.now() + 25 * 3600_000), ["withspec"]);
+});
+
+test("cancelJob kills the vendor's own process group as well as the runner's", async () => {
+  const runner = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+  const vendor = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+  const exited = (child: typeof runner): Promise<void> => new Promise((resolve) => child.once("exit", () => resolve()));
+  try {
+    createJob(record("kill", { pid: runner.pid, vendorPid: vendor.pid }));
+    assert.equal(cancelJob("kill")?.status, "cancelled");
+    await Promise.all([exited(runner), exited(vendor)]);
+  } finally {
+    runner.kill("SIGKILL");
+    vendor.kill("SIGKILL");
+  }
+});
+
+test("an empty slot file blocks only for the grace period", () => {
+  mkdirSync(join(dir, "slots"), { recursive: true });
+  writeFileSync(join(dir, "slots", "0"), ""); // died between exclusive create and write
+  assert.equal(reserveSlot("a-1", 1), undefined, "a fresh empty slot may be a launch mid-write");
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(join(dir, "slots", "0"), old, old);
+  assert.equal(reserveSlot("a-1", 1), 0);
+});
+
+test("releaseSlot frees a slot past the current cap", () => {
+  mkdirSync(join(dir, "slots"), { recursive: true });
+  writeFileSync(join(dir, "slots", "4"), "capped");
+  releaseSlot("capped");
+  assert.equal(existsSync(join(dir, "slots", "4")), false);
+});
+
+test("settle never writes lost over an outcome the process wrote before it exited", () => {
+  createJob(record("raced", { pid: DEAD_PID }));
+  const staleRead = readJob("raced")!; // running, read before the runner finished
+  updateJob("raced", { status: "done", files: ["a"] }); // the runner's last write, then it exits
+  assert.equal(settle(staleRead, Date.now()).status, "done");
+  assert.equal(readJob("raced")?.status, "done");
+});
+
+test("a starting job's grace runs from launchedAt once the launcher hands off", () => {
+  const long = Date.now() - 120_000; // a slow snapshot or worktree add
+  createJob(record("slow", { status: "starting", startedAt: long, launchedAt: Date.now(), pid: DEAD_PID }));
+  assert.equal(readJob("slow") && listJobs()[0]?.status, "starting");
+});
+
+test("a pid whose start time no longer matches counts as gone, and cancel leaves it alone", async () => {
+  assert.equal(isAlive(process.pid, processStart(process.pid)), true);
+  assert.equal(isAlive(process.pid, "Thu Jan  1 00:00:00 1970"), false);
+  const stranger = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+  try {
+    createJob(record("reused", { pid: stranger.pid, pidStart: "Thu Jan  1 00:00:00 1970" }));
+    assert.equal(listJobs()[0]?.status, "lost");
+    createJob(record("reused2", { status: "starting", pid: stranger.pid, pidStart: "Thu Jan  1 00:00:00 1970" }));
+    cancelJob("reused2");
+    assert.equal(isAlive(stranger.pid), true, "a recycled pid's process is not signalled");
+  } finally {
+    stranger.kill("SIGKILL");
+  }
+});
+
+test("sweepJobs removes old artefacts, keeps a young job's, and removes only clean worktrees", () => {
+  const day = 25 * 3600_000;
+  const aged = (path: string): void => {
+    const t = new Date(Date.now() - day);
+    utimesSync(path, t, t);
+  };
+  for (const sub of ["logs", "reports", "tmp"]) mkdirSync(join(dir, sub), { recursive: true });
+  createJob(record("young", { status: "done" }));
+  writeFileSync(join(dir, "logs", "young.log"), "x");
+  aged(join(dir, "logs", "young.log")); // old file, young record: kept
+  writeFileSync(join(dir, "logs", "orphan.log"), "x");
+  aged(join(dir, "logs", "orphan.log"));
+  writeFileSync(join(dir, "reports", "orphan.md"), "x");
+  aged(join(dir, "reports", "orphan.md"));
+  writeFileSync(join(jobsDir(), "orphan.spec.json"), "{}");
+  aged(join(jobsDir(), "orphan.spec.json"));
+  writeFileSync(join(dir, "reports", "fresh.md"), "x"); // young file, no record: kept
+
+  const repo = join(dir, "repo");
+  mkdirSync(repo, { recursive: true });
+  const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
+  git(repo, "init", "-q");
+  writeFileSync(join(repo, "f"), "1");
+  git(repo, "add", "f");
+  git(repo, "commit", "-qm", "c");
+  for (const id of ["clean", "dirty"]) {
+    const path = join(dir, "worktrees", id);
+    git(repo, "worktree", "add", "-q", "-b", `alloyd/${id}`, path, "HEAD");
+    createJob(record(id, { status: "done", startedAt: Date.now() - day, worktree: { path, branch: `alloyd/${id}`, repo } }));
+  }
+  writeFileSync(join(dir, "worktrees", "dirty", "f"), "codex edit");
+
+  assert.deepEqual(sweepJobs().sort(), ["clean"]);
+  assert.ok(readJob("dirty"), "a worktree holding edits keeps its record, so status still points at it");
+  assert.equal(existsSync(join(dir, "worktrees", "clean")), false);
+  assert.equal(git(repo, "branch", "--list", "alloyd/clean").stdout.trim(), "");
+  assert.equal(existsSync(join(dir, "worktrees", "dirty", "f")), true, "a worktree holding edits is kept");
+  assert.equal(existsSync(join(dir, "logs", "young.log")), true);
+  assert.equal(existsSync(join(dir, "reports", "fresh.md")), true);
+  for (const gone of [join(dir, "logs", "orphan.log"), join(dir, "reports", "orphan.md"), join(jobsDir(), "orphan.spec.json")]) {
+    assert.equal(existsSync(gone), false, gone);
+  }
+});
+
+test("a cancel with no record yet leaves a marker that stops the launch", () => {
+  assert.equal(cancelJob("nothing-yet"), undefined);
+  assert.equal(isCancelled("nothing-yet"), true);
+});
+
+test("a cancel overwritten by a stale writer is still seen through its marker", () => {
+  createJob(record("over", { status: "starting" }));
+  const stale = readJob("over")!;
+  cancelJob("over");
+  updateJob("over", { ...stale, status: "running" }); // a runner that read before the cancel
+  assert.equal(readJob("over")?.status, "running");
+  assert.equal(isCancelled("over"), true);
+});
+
+test("a finished job is not cancelled and gets no marker", () => {
+  createJob(record("fin2", { status: "done" }));
+  assert.equal(cancelJob("fin2")?.status, "done");
+  assert.equal(isCancelled("fin2"), false);
+});
+
+test("delivery is the marker, whatever the record's field says", () => {
+  createJob(record("dl", { status: "done" }));
+  assert.equal(claimDelivery("dl"), true);
+  updateJob("dl", { delivered: undefined }); // a concurrent write dropped the field
+  assert.equal(isDelivered("dl"), true);
+  assert.equal(claimDelivery("dl"), false);
+});
+
+test("concurrent reclaims of one slot grant it once (slot lock)", async () => {
+  // A holder that reconcile calls gone, so every racer tries to reclaim it.
+  createJob(record("gone2", { pid: DEAD_PID }));
+  mkdirSync(join(dir, "slots"), { recursive: true });
+  writeFileSync(join(dir, "slots", "0"), "gone2");
+  const script = `
+    process.env.ALLOYD_HOME = ${JSON.stringify(dir)};
+    const { reserveSlot } = await import(${JSON.stringify(new URL("./jobs.ts", import.meta.url).href)});
+    console.log(String(reserveSlot("r-" + process.pid, 1)));`;
+  const racers = Array.from({ length: 6 }, () =>
+    new Promise<string>((resolve) => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: ["ignore", "pipe", "inherit"] });
+      let out = "";
+      child.stdout.on("data", (d) => (out += d));
+      child.on("exit", () => resolve(out.trim()));
+    }));
+  const results = await Promise.all(racers);
+  assert.equal(results.filter((r) => r === "0").length, 1, results.join(","));
+});

@@ -4311,7 +4311,7 @@ var require_core = __commonJS({
       errorsText(errors = this.errors, { separator = ", ", dataVar = "data" } = {}) {
         if (!errors || errors.length === 0)
           return "No errors";
-        return errors.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text, msg) => text + separator + msg);
+        return errors.map((e) => `${dataVar}${e.instancePath} ${e.message}`).reduce((text2, msg) => text2 + separator + msg);
       }
       $dataMetaSchema(metaSchema, keywordsJsonPointers) {
         const rules = this.RULES.all;
@@ -6885,6 +6885,10 @@ var require_dist = __commonJS({
   }
 });
 
+// src/mcp.ts
+import { readFileSync as readFileSync4, statSync as statSync4 } from "node:fs";
+import { join as join5 } from "node:path";
+
 // node_modules/zod/v3/helpers/util.js
 var util;
 (function(util2) {
@@ -7299,9 +7303,9 @@ var ParseStatus = class _ParseStatus {
     if (this.value !== "aborted")
       this.value = "aborted";
   }
-  static mergeArray(status, results) {
+  static mergeArray(status, results2) {
     const arrayValue = [];
-    for (const s of results) {
+    for (const s of results2) {
       if (s.status === "aborted")
         return INVALID;
       if (s.status === "dirty")
@@ -9475,19 +9479,19 @@ var ZodUnion = class extends ZodType {
   _parse(input) {
     const { ctx } = this._processInputParams(input);
     const options = this._def.options;
-    function handleResults(results) {
-      for (const result of results) {
+    function handleResults(results2) {
+      for (const result of results2) {
         if (result.result.status === "valid") {
           return result.result;
         }
       }
-      for (const result of results) {
+      for (const result of results2) {
         if (result.result.status === "dirty") {
           ctx.common.issues.push(...result.ctx.common.issues);
           return result.result;
         }
       }
-      const unionErrors = results.map((result) => new ZodError(result.ctx.common.issues));
+      const unionErrors = results2.map((result) => new ZodError(result.ctx.common.issues));
       addIssueToContext(ctx, {
         code: ZodIssueCode.invalid_union,
         unionErrors
@@ -9799,8 +9803,8 @@ var ZodTuple = class _ZodTuple extends ZodType {
       return schema._parse(new ParseInputLazyPath(ctx, item, ctx.path, itemIndex));
     }).filter((x) => !!x);
     if (ctx.common.async) {
-      return Promise.all(items).then((results) => {
-        return ParseStatus.mergeArray(status, results);
+      return Promise.all(items).then((results2) => {
+        return ParseStatus.mergeArray(status, results2);
       });
     } else {
       return ParseStatus.mergeArray(status, items);
@@ -11293,10 +11297,10 @@ function getElementAtPath(obj, path) {
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
   const promises = keys.map((key) => promisesObj[key]);
-  return Promise.all(promises).then((results) => {
+  return Promise.all(promises).then((results2) => {
     const resolvedObj = {};
     for (let i = 0; i < keys.length; i++) {
-      resolvedObj[keys[i]] = results[i];
+      resolvedObj[keys[i]] = results2[i];
     }
     return resolvedObj;
   });
@@ -13719,14 +13723,14 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
     return superParse(payload, ctx);
   };
 });
-function handleUnionResults(results, final, inst, ctx) {
-  for (const result of results) {
+function handleUnionResults(results2, final, inst, ctx) {
+  for (const result of results2) {
     if (result.issues.length === 0) {
       final.value = result.value;
       return final;
     }
   }
-  const nonaborted = results.filter((r) => !aborted(r));
+  const nonaborted = results2.filter((r) => !aborted(r));
   if (nonaborted.length === 1) {
     final.value = nonaborted[0].value;
     return nonaborted[0];
@@ -13735,7 +13739,7 @@ function handleUnionResults(results, final, inst, ctx) {
     code: "invalid_union",
     input: final.value,
     inst,
-    errors: results.map((result) => result.issues.map((iss) => finalizeIssue(iss, ctx, config())))
+    errors: results2.map((result) => result.issues.map((iss) => finalizeIssue(iss, ctx, config())))
   });
   return final;
 }
@@ -13762,30 +13766,30 @@ var $ZodUnion = /* @__PURE__ */ $constructor("$ZodUnion", (inst, def) => {
       return first(payload, ctx);
     }
     let async = false;
-    const results = [];
+    const results2 = [];
     for (const option of def.options) {
       const result = option._zod.run({
         value: payload.value,
         issues: []
       }, ctx);
       if (result instanceof Promise) {
-        results.push(result);
+        results2.push(result);
         async = true;
       } else {
         if (result.issues.length === 0)
           return result;
-        results.push(result);
+        results2.push(result);
       }
     }
     if (!async)
-      return handleUnionResults(results, payload, inst, ctx);
-    return Promise.all(results).then((results2) => {
       return handleUnionResults(results2, payload, inst, ctx);
+    return Promise.all(results2).then((results3) => {
+      return handleUnionResults(results3, payload, inst, ctx);
     });
   };
 });
-function handleExclusiveUnionResults(results, final, inst, ctx) {
-  const successes = results.filter((r) => r.issues.length === 0);
+function handleExclusiveUnionResults(results2, final, inst, ctx) {
+  const successes = results2.filter((r) => r.issues.length === 0);
   if (successes.length === 1) {
     final.value = successes[0].value;
     return final;
@@ -13795,7 +13799,7 @@ function handleExclusiveUnionResults(results, final, inst, ctx) {
       code: "invalid_union",
       input: final.value,
       inst,
-      errors: results.map((result) => result.issues.map((iss) => finalizeIssue(iss, ctx, config())))
+      errors: results2.map((result) => result.issues.map((iss) => finalizeIssue(iss, ctx, config())))
     });
   } else {
     final.issues.push({
@@ -13817,23 +13821,23 @@ var $ZodXor = /* @__PURE__ */ $constructor("$ZodXor", (inst, def) => {
       return first(payload, ctx);
     }
     let async = false;
-    const results = [];
+    const results2 = [];
     for (const option of def.options) {
       const result = option._zod.run({
         value: payload.value,
         issues: []
       }, ctx);
       if (result instanceof Promise) {
-        results.push(result);
+        results2.push(result);
         async = true;
       } else {
-        results.push(result);
+        results2.push(result);
       }
     }
     if (!async)
-      return handleExclusiveUnionResults(results, payload, inst, ctx);
-    return Promise.all(results).then((results2) => {
       return handleExclusiveUnionResults(results2, payload, inst, ctx);
+    return Promise.all(results2).then((results3) => {
+      return handleExclusiveUnionResults(results3, payload, inst, ctx);
     });
   };
 });
@@ -18157,8 +18161,8 @@ function ko_default() {
 }
 
 // node_modules/zod/v4/locales/lt.js
-var capitalizeFirstCharacter = (text) => {
-  return text.charAt(0).toUpperCase() + text.slice(1);
+var capitalizeFirstCharacter = (text2) => {
+  return text2.charAt(0).toUpperCase() + text2.slice(1);
 };
 function getUnitTypeFromNumber(number4) {
   const abs = Math.abs(number4);
@@ -30949,6 +30953,458 @@ var StdioServerTransport = class {
   }
 };
 
+// src/config.ts
+var DEFAULT_INTERCEPT = { grunt: "grunt", reviewer: "reviewer" };
+function settings(config2) {
+  return {
+    intercept: config2.intercept ?? DEFAULT_INTERCEPT,
+    holdPercent: config2.holdPercent ?? 95,
+    maxCodexJobs: config2.maxCodexJobs ?? 3
+  };
+}
+function resolveRoute(config2, role) {
+  const tier = config2.roles[role];
+  if (!tier) {
+    const known2 = Object.keys(config2.roles).join(", ") || "(none)";
+    throw new Error(`unknown role: ${role}. known roles: ${known2}`);
+  }
+  const route = { role, vendor: tier.vendor, model: tier.model, effort: tier.effort };
+  if (tier.write === false) route.write = false;
+  return route;
+}
+function substitute(config2, route, toVendor) {
+  if (route.vendor === toVendor) return route;
+  const band = config2.bands.find((b) => b.models[route.vendor] === route.model);
+  if (!band) {
+    throw new Error(`model ${route.model} is in no band; cannot substitute across vendors`);
+  }
+  const peer = band.models[toVendor];
+  if (!peer) {
+    throw new Error(`band ${band.name} has no ${toVendor} model \u2014 unpaired band, cannot substitute`);
+  }
+  return { ...route, vendor: toVendor, model: peer };
+}
+function buildArgv(config2, route) {
+  const argv = config2.dispatch[route.vendor].split(/\s+/).filter((part) => part.length > 0 && part !== "{prompt}").map((part) => part.replaceAll("{model}", route.model).replaceAll("{effort}", route.effort));
+  if (route.write === false) {
+    if (route.vendor === "codex") {
+      const at = argv.findIndex((part) => part === "--sandbox" || part === "-s");
+      if (at !== -1 && at + 1 < argv.length) argv[at + 1] = "read-only";
+      else argv.push("--sandbox", "read-only");
+    } else {
+      argv.push("--permission-mode", "plan");
+    }
+  }
+  return argv;
+}
+function parseConfig(json2) {
+  const cfg = JSON.parse(json2);
+  if (!cfg || typeof cfg !== "object") throw new Error("config must be an object");
+  if (!cfg.roles || typeof cfg.roles !== "object") throw new Error("config.roles is missing");
+  if (!Array.isArray(cfg.bands)) throw new Error("config.bands must be an array");
+  if (!cfg.dispatch || typeof cfg.dispatch !== "object") throw new Error("config.dispatch is missing");
+  for (const vendor of ["claude", "codex"]) {
+    const template = cfg.dispatch[vendor];
+    if (typeof template !== "string" || template.length === 0) {
+      throw new Error(`dispatch template for ${vendor} must be a non-empty string`);
+    }
+    for (const placeholder of ["{model}", "{effort}"]) {
+      if (!template.includes(placeholder)) {
+        throw new Error(`dispatch template for ${vendor} is missing ${placeholder}`);
+      }
+    }
+    if (/['"`$|;&<>()\\]/.test(template)) {
+      throw new Error(`dispatch template for ${vendor} must be plain words (no quotes or shell syntax); the prompt goes on stdin`);
+    }
+  }
+  for (const [role, tier] of Object.entries(cfg.roles)) {
+    if (!tier || typeof tier !== "object") throw new Error(`role ${role} must be an object`);
+    if (tier.vendor !== "claude" && tier.vendor !== "codex") {
+      throw new Error(`role ${role} vendor must be claude or codex`);
+    }
+    if (typeof tier.model !== "string" || tier.model.length === 0) {
+      throw new Error(`role ${role} model must be a non-empty string`);
+    }
+    if (typeof tier.effort !== "string" || tier.effort.length === 0) {
+      throw new Error(`role ${role} effort must be a non-empty string`);
+    }
+    if (tier.write !== void 0 && typeof tier.write !== "boolean") throw new Error(`role ${role} write must be a boolean`);
+    if (tier.prefer !== void 0 && tier.prefer !== "other") throw new Error(`role ${role} prefer must be "other"`);
+  }
+  for (let i = 0; i < cfg.bands.length; i++) {
+    const band = cfg.bands[i];
+    if (!band || typeof band !== "object") throw new Error(`band ${i} must be an object`);
+    if (typeof band.name !== "string" || band.name.length === 0) {
+      throw new Error(`band ${i} name must be a non-empty string`);
+    }
+    if (!band.models || typeof band.models !== "object") {
+      throw new Error(`band ${band.name} models must be an object`);
+    }
+    let namedVendors = 0;
+    for (const vendor of ["claude", "codex"]) {
+      if (vendor in band.models) {
+        const model = band.models[vendor];
+        if (typeof model !== "string" || model.length === 0) {
+          throw new Error(`band ${band.name} model for ${vendor} must be a non-empty string`);
+        }
+        namedVendors++;
+      }
+    }
+    if (namedVendors === 0) {
+      throw new Error(`band ${band.name} must name a model for at least one vendor`);
+    }
+  }
+  for (const [role, tier] of Object.entries(cfg.roles)) {
+    if (!cfg.bands.some((band) => band.models[tier.vendor] === tier.model)) {
+      throw new Error(`role ${role} model "${tier.model}" is in no band under vendor ${tier.vendor} \u2014 failover would dead-end`);
+    }
+  }
+  if (cfg.intercept !== void 0) {
+    if (!cfg.intercept || typeof cfg.intercept !== "object") throw new Error("config.intercept must be an object");
+    for (const [type, role] of Object.entries(cfg.intercept)) {
+      if (!cfg.roles[role]) throw new Error(`intercept ${type} names unknown role ${role}`);
+    }
+  }
+  for (const key of ["holdPercent", "maxCodexJobs"]) {
+    const value = cfg[key];
+    if (value !== void 0 && (typeof value !== "number" || !(value >= 0))) throw new Error(`config.${key} must be a non-negative number`);
+  }
+  if (cfg.calibrated !== void 0 && Number.isNaN(Date.parse(cfg.calibrated))) throw new Error("config.calibrated must be an ISO date");
+  return cfg;
+}
+
+// src/jobs.ts
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+var DAY_MS = 24 * 60 * 60 * 1e3;
+function alloydHome() {
+  return process.env.ALLOYD_HOME ?? join(homedir(), ".claude", "alloyd");
+}
+function jobsDir() {
+  return join(alloydHome(), "jobs");
+}
+function recordPath(id) {
+  return join(jobsDir(), `${id}.json`);
+}
+function newJobId() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+function writeJob(record2) {
+  mkdirSync(jobsDir(), { recursive: true });
+  const tmp = `${recordPath(record2.id)}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(record2, null, 2));
+  renameSync(tmp, recordPath(record2.id));
+}
+function createJob(record2) {
+  mkdirSync(jobsDir(), { recursive: true });
+  const fd = openSync(recordPath(record2.id), "wx");
+  try {
+    writeFileSync(fd, JSON.stringify(record2, null, 2));
+  } finally {
+    closeSync(fd);
+  }
+}
+function readJob(id) {
+  try {
+    return JSON.parse(readFileSync(recordPath(id), "utf8"));
+  } catch {
+    return void 0;
+  }
+}
+function updateJob(id, patch) {
+  const record2 = readJob(id);
+  if (!record2) return void 0;
+  const next = { ...record2, ...patch };
+  writeJob(next);
+  return next;
+}
+function isCancelled(id) {
+  return existsSync(join(jobsDir(), `${id}.cancel`));
+}
+function processStart(pid) {
+  const ps = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
+  const out = ps.status === 0 ? (ps.stdout ?? "").trim() : "";
+  return out || void 0;
+}
+function isAlive(pid, start) {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+  } catch (error51) {
+    if (error51.code !== "EPERM") return false;
+  }
+  return start === void 0 || processStart(pid) === start;
+}
+var ACTIVE = ["starting", "running"];
+var STARTING_GRACE_MS = 3e4;
+function reconcile(record2, now) {
+  if (record2.status === "running" && !isAlive(record2.pid, record2.pidStart)) {
+    return { ...record2, status: "lost", endedAt: now, error: record2.error ?? "process exited without writing an outcome" };
+  }
+  if (record2.status === "starting" && now - (record2.launchedAt ?? record2.startedAt) > STARTING_GRACE_MS && !isAlive(record2.pid, record2.pidStart)) {
+    return { ...record2, status: "lost", endedAt: now, error: record2.error ?? "never started" };
+  }
+  return record2;
+}
+function settle(record2, now) {
+  if (reconcile(record2, now) === record2) return record2;
+  const fresh = readJob(record2.id);
+  if (!fresh) return record2;
+  const fixed = reconcile(fresh, now);
+  if (fixed !== fresh) writeJob(fixed);
+  return fixed;
+}
+function listJobs(now = Date.now()) {
+  let names;
+  try {
+    names = readdirSync(jobsDir()).filter((name) => name.endsWith(".json") && !name.endsWith(".spec.json"));
+  } catch {
+    return [];
+  }
+  const records = [];
+  for (const name of names) {
+    const record2 = readJob(name.slice(0, -5));
+    if (!record2) continue;
+    records.push(settle(record2, now));
+  }
+  return records.sort((a, b) => a.startedAt - b.startedAt);
+}
+function cancelJob(id) {
+  const before = readJob(id);
+  if (before && !ACTIVE.includes(before.status)) return before;
+  mkdirSync(jobsDir(), { recursive: true });
+  writeFileSync(join(jobsDir(), `${id}.cancel`), "");
+  const record2 = readJob(id);
+  if (!record2) return void 0;
+  if (ACTIVE.includes(record2.status)) {
+    for (const [pid, start] of [[record2.vendorPid, record2.vendorPidStart], [record2.pid, record2.pidStart]]) {
+      if (!pid || !isAlive(pid, start)) continue;
+      try {
+        process.kill(-pid, "SIGTERM");
+      } catch {
+      }
+    }
+  }
+  if (!ACTIVE.includes(record2.status)) return record2;
+  return updateJob(id, { status: "cancelled", endedAt: Date.now(), error: record2.error ?? "cancelled" });
+}
+function removeWorktree(worktree) {
+  if (!existsSync(worktree.path)) return true;
+  const repo = worktree.repo ?? worktree.path;
+  if (spawnSync("git", ["-C", repo, "worktree", "remove", worktree.path]).status !== 0) return false;
+  spawnSync("git", ["-C", repo, "branch", "-d", worktree.branch]);
+  return true;
+}
+function sweepJobs(now = Date.now()) {
+  const removed = [];
+  const kept = /* @__PURE__ */ new Set();
+  for (const record2 of listJobs(now)) {
+    if (now - record2.startedAt < DAY_MS) {
+      kept.add(record2.id);
+      continue;
+    }
+    if (ACTIVE.includes(record2.status)) cancelJob(record2.id);
+    if (record2.worktree && !removeWorktree(record2.worktree)) {
+      kept.add(record2.id);
+      continue;
+    }
+    rmSync(recordPath(record2.id), { force: true });
+    removed.push(record2.id);
+  }
+  for (const dir of [jobsDir(), ...["logs", "reports", "tmp"].map((name) => join(alloydHome(), name))]) {
+    let names;
+    try {
+      names = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (kept.has(name.split(".")[0] ?? "")) continue;
+      const path = join(dir, name);
+      try {
+        if (now - statSync(path).mtimeMs > DAY_MS) rmSync(path, { force: true });
+      } catch {
+      }
+    }
+  }
+  return removed;
+}
+function slotPath(n) {
+  return join(alloydHome(), "slots", String(n));
+}
+function withSlotLock(fn) {
+  const lock = join(alloydHome(), "slots", ".lock");
+  mkdirSync(join(alloydHome(), "slots"), { recursive: true });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch (error51) {
+      if (error51.code !== "EEXIST") throw error51;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > 1e4) rmSync(lock, { recursive: true, force: true });
+      } catch {
+      }
+      if (attempt > 400) throw new Error("the Codex slot lock stayed busy");
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+function reserveSlot(jobId, cap, now = Date.now()) {
+  return withSlotLock(() => reserveSlotLocked(jobId, cap, now));
+}
+function reserveSlotLocked(jobId, cap, now) {
+  for (let n = 0; n < cap; n++) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const fd = openSync(slotPath(n), "wx");
+        writeFileSync(fd, jobId);
+        closeSync(fd);
+        return n;
+      } catch {
+        let holder = "";
+        try {
+          holder = readFileSync(slotPath(n), "utf8").trim();
+        } catch {
+          continue;
+        }
+        const record2 = holder ? readJob(holder) : void 0;
+        if (record2) {
+          if (ACTIVE.includes(reconcile(record2, now).status)) break;
+        } else {
+          let age;
+          try {
+            age = now - statSync(slotPath(n)).mtimeMs;
+          } catch {
+            continue;
+          }
+          if (!(age > STARTING_GRACE_MS)) break;
+        }
+        rmSync(slotPath(n), { force: true });
+      }
+    }
+  }
+  return void 0;
+}
+function releaseSlot(jobId) {
+  let names;
+  try {
+    names = readdirSync(join(alloydHome(), "slots")).filter((name) => name !== ".lock");
+  } catch {
+    return;
+  }
+  if (names.length > 0) withSlotLock(() => releaseLocked(jobId, names));
+}
+function releaseLocked(jobId, names) {
+  for (const name of names) {
+    const path = join(alloydHome(), "slots", name);
+    try {
+      if (readFileSync(path, "utf8").trim() === jobId) rmSync(path, { force: true });
+    } catch {
+    }
+  }
+}
+
+// src/pipeline.ts
+import { spawn } from "node:child_process";
+import { closeSync as closeSync2, existsSync as existsSync3, fstatSync, globSync, mkdirSync as mkdirSync3, openSync as openSync2, readFileSync as readFileSync3, readSync, statSync as statSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { homedir as homedir3 } from "node:os";
+import { join as join4 } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// src/brief.ts
+function parseBrief(input) {
+  const brief = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+  const invalid = [];
+  if (typeof brief.goal !== "string" || brief.goal.length === 0) invalid.push("goal");
+  if (!Array.isArray(brief.files) || !brief.files.every((file2) => typeof file2 === "string")) {
+    invalid.push("files");
+  }
+  for (const field of ["constraints", "acceptance"]) {
+    if (typeof brief[field] !== "string" || brief[field].length === 0) invalid.push(field);
+  }
+  if (invalid.length > 0) {
+    throw new Error(`missing or invalid brief fields: ${invalid.join(", ")}`);
+  }
+  return brief;
+}
+function renderBrief(brief) {
+  const files = brief.files.length > 0 ? `${brief.files.map((file2) => `- ${file2}`).join("\n")}
+
+Read the files above first \u2014 they are the scope of this task. Only look beyond them if one of them references something not listed here.` : "_(none specified \u2014 locate the relevant files yourself before starting.)_";
+  return `## Goal
+${brief.goal}
+
+## Files
+${files}
+
+## Constraints
+${brief.constraints}
+
+## Acceptance criteria
+${brief.acceptance}`;
+}
+
+// src/grounding.ts
+import { spawnSync as spawnSync2 } from "node:child_process";
+var MAX_FILES = 150;
+var MAX_BYTES = 8192;
+function buildGroundingPack(cwd, opts = {}) {
+  if (process.env.ALLOYD_NO_GROUNDING) return "";
+  const maxFiles = opts.maxFiles ?? MAX_FILES;
+  const maxBytes = opts.maxBytes ?? MAX_BYTES;
+  let paths;
+  try {
+    const result = spawnSync2("git", ["-C", cwd, "ls-files"], { encoding: "utf8" });
+    if (result.status !== 0 || typeof result.stdout !== "string") return "";
+    paths = result.stdout.split("\n").filter((line) => line.length > 0);
+  } catch {
+    return "";
+  }
+  if (paths.length === 0) return "";
+  const kept = [];
+  let bytes = 0;
+  for (const path of paths) {
+    if (kept.length >= maxFiles) break;
+    bytes += path.length + 3;
+    if (bytes > maxBytes && kept.length > 0) break;
+    kept.push(path);
+  }
+  const dropped = paths.length - kept.length;
+  const lines = kept.map((path) => `- ${path}`).join("\n");
+  const more = dropped > 0 ? `
+\u2026and ${dropped} more files.` : "";
+  return `## Repository map
+Files in this repo (for orientation \u2014 read only what the task needs):
+${lines}${more}${dirtySection(cwd)}`;
+}
+var MAX_DIRTY = 40;
+function dirtySection(cwd) {
+  try {
+    const result = spawnSync2("git", ["-C", cwd, "status", "--short"], { encoding: "utf8" });
+    if (result.status !== 0 || typeof result.stdout !== "string") return "";
+    const lines = result.stdout.split("\n").filter((line) => line.length > 0);
+    if (lines.length === 0) return "";
+    const shown = lines.slice(0, MAX_DIRTY).join("\n");
+    const more = lines.length > MAX_DIRTY ? `
+\u2026and ${lines.length - MAX_DIRTY} more.` : "";
+    return `
+
+## Uncommitted changes (git status --short)
+Others may be editing these; leave changes you were not asked to make alone.
+${shown}${more}`;
+  } catch {
+    return "";
+  }
+}
+
 // src/usage.ts
 var HOT_PERCENT = 80;
 function normalizeResetsAt(value) {
@@ -31053,166 +31509,22 @@ function chooseDriver(claude, codex) {
   return verdict;
 }
 
-// src/pipeline.ts
-import { spawn } from "node:child_process";
-import { closeSync, fstatSync, globSync, openSync, readFileSync, readSync, statSync as statSync2 } from "node:fs";
-import { homedir as homedir2 } from "node:os";
-import { join as join2 } from "node:path";
-
-// src/brief.ts
-function parseBrief(input) {
-  const brief = input && typeof input === "object" && !Array.isArray(input) ? input : {};
-  const invalid = [];
-  if (typeof brief.goal !== "string" || brief.goal.length === 0) invalid.push("goal");
-  if (!Array.isArray(brief.files) || !brief.files.every((file2) => typeof file2 === "string")) {
-    invalid.push("files");
-  }
-  for (const field of ["constraints", "acceptance"]) {
-    if (typeof brief[field] !== "string" || brief[field].length === 0) invalid.push(field);
-  }
-  if (invalid.length > 0) {
-    throw new Error(`missing or invalid brief fields: ${invalid.join(", ")}`);
-  }
-  return brief;
-}
-function renderBrief(brief) {
-  const files = brief.files.length > 0 ? `${brief.files.map((file2) => `- ${file2}`).join("\n")}
-
-Read the files above first \u2014 they are the scope of this task. Only look beyond them if one of them references something not listed here.` : "_(none specified \u2014 locate the relevant files yourself before starting.)_";
-  return `## Goal
-${brief.goal}
-
-## Files
-${files}
-
-## Constraints
-${brief.constraints}
-
-## Acceptance criteria
-${brief.acceptance}`;
-}
-
-// src/grounding.ts
-import { spawnSync } from "node:child_process";
-var MAX_FILES = 150;
-var MAX_BYTES = 8192;
-function buildGroundingPack(cwd, opts = {}) {
-  if (process.env.ALLOYD_NO_GROUNDING) return "";
-  const maxFiles = opts.maxFiles ?? MAX_FILES;
-  const maxBytes = opts.maxBytes ?? MAX_BYTES;
-  let paths;
-  try {
-    const result = spawnSync("git", ["-C", cwd, "ls-files"], { encoding: "utf8" });
-    if (result.status !== 0 || typeof result.stdout !== "string") return "";
-    paths = result.stdout.split("\n").filter((line) => line.length > 0);
-  } catch {
-    return "";
-  }
-  if (paths.length === 0) return "";
-  const kept = [];
-  let bytes = 0;
-  for (const path of paths) {
-    if (kept.length >= maxFiles) break;
-    bytes += path.length + 3;
-    if (bytes > maxBytes && kept.length > 0) break;
-    kept.push(path);
-  }
-  const dropped = paths.length - kept.length;
-  const lines = kept.map((path) => `- ${path}`).join("\n");
-  const more = dropped > 0 ? `
-\u2026and ${dropped} more files.` : "";
-  return `## Repository map
-Files in this repo (for orientation \u2014 read only what the task needs):
-${lines}${more}`;
-}
-
-// src/config.ts
-function resolveRoute(config2, role) {
-  const tier = config2.roles[role];
-  if (!tier) {
-    const known2 = Object.keys(config2.roles).join(", ") || "(none)";
-    throw new Error(`unknown role: ${role}. known roles: ${known2}`);
-  }
-  return { role, vendor: tier.vendor, model: tier.model, effort: tier.effort };
-}
-function substitute(config2, route, toVendor) {
-  if (route.vendor === toVendor) return route;
-  const band = config2.bands.find((b) => b.models[route.vendor] === route.model);
-  if (!band) {
-    throw new Error(`model ${route.model} is in no band; cannot substitute across vendors`);
-  }
-  const peer = band.models[toVendor];
-  if (!peer) {
-    throw new Error(`band ${band.name} has no ${toVendor} model \u2014 unpaired band, cannot substitute`);
-  }
-  return { ...route, vendor: toVendor, model: peer };
-}
-function buildDispatch(config2, route, prompt) {
-  return config2.dispatch[route.vendor].replaceAll("{model}", route.model).replaceAll("{effort}", route.effort).replaceAll("{prompt}", `'${prompt.replaceAll("'", "'\\''")}'`);
-}
-function parseConfig(json2) {
-  const cfg = JSON.parse(json2);
-  if (!cfg || typeof cfg !== "object") throw new Error("config must be an object");
-  if (!cfg.roles || typeof cfg.roles !== "object") throw new Error("config.roles is missing");
-  if (!Array.isArray(cfg.bands)) throw new Error("config.bands must be an array");
-  if (!cfg.dispatch || typeof cfg.dispatch !== "object") throw new Error("config.dispatch is missing");
-  for (const vendor of ["claude", "codex"]) {
-    const template = cfg.dispatch[vendor];
-    if (typeof template !== "string" || template.length === 0) {
-      throw new Error(`dispatch template for ${vendor} must be a non-empty string`);
-    }
-    for (const placeholder of ["{model}", "{effort}", "{prompt}"]) {
-      if (!template.includes(placeholder)) {
-        throw new Error(`dispatch template for ${vendor} is missing ${placeholder}`);
-      }
-    }
-  }
-  for (const [role, tier] of Object.entries(cfg.roles)) {
-    if (!tier || typeof tier !== "object") throw new Error(`role ${role} must be an object`);
-    if (tier.vendor !== "claude" && tier.vendor !== "codex") {
-      throw new Error(`role ${role} vendor must be claude or codex`);
-    }
-    if (typeof tier.model !== "string" || tier.model.length === 0) {
-      throw new Error(`role ${role} model must be a non-empty string`);
-    }
-    if (typeof tier.effort !== "string" || tier.effort.length === 0) {
-      throw new Error(`role ${role} effort must be a non-empty string`);
-    }
-  }
-  for (let i = 0; i < cfg.bands.length; i++) {
-    const band = cfg.bands[i];
-    if (!band || typeof band !== "object") throw new Error(`band ${i} must be an object`);
-    if (typeof band.name !== "string" || band.name.length === 0) {
-      throw new Error(`band ${i} name must be a non-empty string`);
-    }
-    if (!band.models || typeof band.models !== "object") {
-      throw new Error(`band ${band.name} models must be an object`);
-    }
-    let namedVendors = 0;
-    for (const vendor of ["claude", "codex"]) {
-      if (vendor in band.models) {
-        const model = band.models[vendor];
-        if (typeof model !== "string" || model.length === 0) {
-          throw new Error(`band ${band.name} model for ${vendor} must be a non-empty string`);
-        }
-        namedVendors++;
-      }
-    }
-    if (namedVendors === 0) {
-      throw new Error(`band ${band.name} must name a model for at least one vendor`);
-    }
-  }
-  for (const [role, tier] of Object.entries(cfg.roles)) {
-    if (!cfg.bands.some((band) => band.models[tier.vendor] === tier.model)) {
-      throw new Error(`role ${role} model "${tier.model}" is in no band under vendor ${tier.vendor} \u2014 failover would dead-end`);
-    }
-  }
-  return cfg;
-}
-
 // src/policy.ts
 var HOT_PERCENT2 = 80;
-function selectRoute(config2, role, usage) {
+function selectRoute(config2, role, usage, driver) {
+  const selection = selectByHeadroom(config2, role, usage);
+  if (config2.roles[role]?.prefer !== "other" || !driver || selection.route.vendor !== driver) return selection;
+  const other = driver === "claude" ? "codex" : "claude";
+  if (known(usage[other]) && maxUsed(usage[other]) >= HOT_PERCENT2) {
+    return { ...selection, reason: `prefers the non-driving vendor, but ${other} is hot (${Math.round(maxUsed(usage[other]))}%) \u2014 staying on ${driver}` };
+  }
+  try {
+    return { route: substitute(config2, selection.route, other), reason: `prefers the non-driving vendor \u2192 ${other}`, substituted: true };
+  } catch {
+    return { ...selection, reason: `prefers the non-driving vendor, but ${selection.route.model} has no ${other} peer \u2014 staying` };
+  }
+}
+function selectByHeadroom(config2, role, usage) {
   const route = resolveRoute(config2, role);
   const preferred = usage[route.vendor];
   if (!known(preferred)) {
@@ -31253,10 +31565,10 @@ function selectRoute(config2, role, usage) {
 
 // src/preflight.ts
 import { execFileSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
-function verifyVendor(vendor, env = process.env, codexAuthPath = join(homedir(), ".codex", "auth.json"), claudeDir = join(homedir(), ".claude")) {
+import { existsSync as existsSync2, statSync as statSync2 } from "node:fs";
+import { homedir as homedir2 } from "node:os";
+import { join as join2 } from "node:path";
+function verifyVendor(vendor, env = process.env, codexAuthPath = join2(homedir2(), ".codex", "auth.json"), claudeDir = join2(homedir2(), ".claude")) {
   const cli = vendor;
   try {
     execFileSync("/bin/sh", ["-c", `command -v ${cli}`], { env, stdio: "ignore" });
@@ -31271,44 +31583,100 @@ function verifyVendor(vendor, env = process.env, codexAuthPath = join(homedir(),
     };
   }
   if (vendor === "codex") {
-    return existsSync(codexAuthPath) ? { ok: true, reason: "" } : { ok: false, reason: "not logged in \u2014 run codex login" };
+    return existsSync2(codexAuthPath) ? { ok: true, reason: "" } : { ok: false, reason: "not logged in \u2014 run codex login" };
   }
   try {
-    return statSync(claudeDir).isDirectory() ? { ok: true, reason: "" } : { ok: false, reason: "not logged in \u2014 run claude login" };
+    return statSync2(claudeDir).isDirectory() ? { ok: true, reason: "" } : { ok: false, reason: "not logged in \u2014 run claude login" };
   } catch {
     return { ok: false, reason: "not logged in \u2014 run claude login" };
   }
 }
 
 // src/probe.ts
-import { execFileSync as execFileSync2 } from "node:child_process";
-var PROBES = {
-  claude: ["claude", ["-p", "--model", "claude-haiku-5-5", "reply with only: ok"]],
-  codex: ["codex", ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "gpt-6-luna", "reply with only: ok"]]
-};
-function probeVendor(vendor, exec = (cmd, args) => {
-  execFileSync2(cmd, args, { timeout: 12e4, stdio: "ignore" });
-}) {
+import { execFile } from "node:child_process";
+function probeArgv(vendor, model) {
+  return vendor === "claude" ? ["claude", ["-p", "--model", model, "reply with only: ok"]] : ["codex", ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", model, "reply with only: ok"]];
+}
+async function probeVendor(vendor, model, exec = (cmd, args) => new Promise((resolve, reject) => {
+  const child = execFile(cmd, args, { timeout: 12e4, env: { ...process.env, ALLOYD_DISPATCH: "1" } }, (error51) => error51 ? reject(error51) : resolve());
+  child.stdin?.end();
+})) {
   try {
-    const [cmd, args] = PROBES[vendor];
-    exec(cmd, args);
+    const [cmd, args] = probeArgv(vendor, model);
+    await exec(cmd, args);
     return true;
   } catch {
     return false;
   }
 }
 
+// src/staleness.ts
+import { execFile as execFile2 } from "node:child_process";
+import { mkdirSync as mkdirSync2, readFileSync as readFileSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { join as join3 } from "node:path";
+var CACHE_TTL_MS = 24 * 60 * 60 * 1e3;
+var CALIBRATION_MAX_DAYS = 90;
+function stalenessWarnings(config2, models, now = Date.now()) {
+  const warnings = [];
+  if (models) {
+    for (const band of config2.bands) {
+      const slug = band.models.codex;
+      if (!slug) continue;
+      const model = models.find((candidate) => candidate.slug === slug);
+      if (!model) warnings.push(`band ${band.name}: codex model ${slug} is not in \`codex debug models\``);
+      else if (model.upgrade || model.visibility === "hide") warnings.push(`band ${band.name}: codex model ${slug} is legacy (hidden or has an upgrade); recalibrate`);
+    }
+  }
+  if (config2.calibrated) {
+    const days = Math.floor((now - Date.parse(config2.calibrated)) / 864e5);
+    if (days > CALIBRATION_MAX_DAYS) warnings.push(`config calibrated ${days} days ago (${config2.calibrated}); run the config-setup skill`);
+  }
+  return warnings;
+}
+function cachePath() {
+  return join3(alloydHome(), "models-cache.json");
+}
+async function loadCodexModels(now = Date.now()) {
+  try {
+    const cached2 = JSON.parse(readFileSync2(cachePath(), "utf8"));
+    if (now - cached2.at < CACHE_TTL_MS) return cached2.models;
+  } catch {
+  }
+  const stdout = await new Promise((resolve) => {
+    execFile2("codex", ["debug", "models"], { maxBuffer: 16 * 1024 * 1024, timeout: 3e4 }, (error51, out) => {
+      resolve(error51 ? void 0 : out);
+    });
+  });
+  if (!stdout) return void 0;
+  try {
+    const parsed = JSON.parse(stdout);
+    const models = (parsed.models ?? []).map(({ slug, visibility, upgrade }) => ({ slug, visibility, upgrade: upgrade ?? void 0 }));
+    mkdirSync2(alloydHome(), { recursive: true });
+    writeFileSync2(cachePath(), JSON.stringify({ at: now, models }));
+    return models;
+  } catch {
+    return void 0;
+  }
+}
+
 // src/pipeline.ts
 var TTL_SECONDS = 10 * 60;
 var DISPATCH_TIMEOUT_MS = 30 * 60 * 1e3;
-var CLAUDE_FILE = process.env.ALLOYD_CLAUDE_FILE ?? join2(homedir2(), ".claude", "usage-status.json");
-var CODEX_GLOB = process.env.ALLOYD_CODEX_GLOB ?? join2(homedir2(), ".codex", "sessions", "**", "rollout-*.jsonl");
+var OUTPUT_CAP_BYTES = 6144;
+var CLAUDE_FILE = process.env.ALLOYD_CLAUDE_FILE ?? join4(homedir3(), ".claude", "usage-status.json");
+var CODEX_GLOB = process.env.ALLOYD_CODEX_GLOB ?? join4(homedir3(), ".codex", "sessions", "**", "rollout-*.jsonl");
 function unknown2(vendor) {
   return { vendor, windows: [], freshnessTs: 0, stale: true };
 }
+function carryForward(usage, now) {
+  if (!usage.stale || usage.windows.length === 0) return usage;
+  const resets = usage.windows.map((w) => w.resetsAt).filter((t) => t > 0);
+  if (resets.length === 0 || now >= Math.min(...resets)) return usage;
+  return { ...usage, stale: false, carried: true };
+}
 function readClaude(now) {
   try {
-    const usage = parseClaudeUsage(readFileSync(CLAUDE_FILE, "utf8"));
+    const usage = parseClaudeUsage(readFileSync3(CLAUDE_FILE, "utf8"));
     if (usage.windows.length === 0 || isStale(usage.freshnessTs, now, TTL_SECONDS)) usage.stale = true;
     return usage;
   } catch {
@@ -31316,21 +31684,21 @@ function readClaude(now) {
   }
 }
 function recentCodexRollouts() {
-  return globSync(CODEX_GLOB).map((path) => ({ path, mtime: statSync2(path).mtimeMs })).sort((a, b) => b.mtime - a.mtime).slice(0, 3).map(({ path }) => path);
+  return globSync(CODEX_GLOB).map((path) => ({ path, mtime: statSync3(path).mtimeMs })).sort((a, b) => b.mtime - a.mtime).slice(0, 3).map(({ path }) => path);
 }
 function readCodexRollout(path) {
-  const fd = openSync(path, "r");
+  const fd = openSync2(path, "r");
   try {
     const size = fstatSync(fd).size;
     const offset = Math.max(0, size - 262144);
     const buffer = Buffer.alloc(size - offset);
     readSync(fd, buffer, 0, buffer.length, offset);
-    const text = buffer.toString("utf8");
-    if (offset === 0) return text;
-    const firstNewline = text.indexOf("\n");
-    return firstNewline === -1 ? "" : text.slice(firstNewline + 1);
+    const text2 = buffer.toString("utf8");
+    if (offset === 0) return text2;
+    const firstNewline = text2.indexOf("\n");
+    return firstNewline === -1 ? "" : text2.slice(firstNewline + 1);
   } finally {
-    closeSync(fd);
+    closeSync2(fd);
   }
 }
 function readCodex(now) {
@@ -31346,31 +31714,46 @@ function readCodex(now) {
     return unknown2("codex");
   }
 }
-function readUsage(opts) {
+function readUsageNow(now = Date.now() / 1e3) {
+  return { claude: carryForward(readClaude(now), now), codex: carryForward(readCodex(now), now) };
+}
+async function readUsage(opts) {
   const now = Date.now() / 1e3;
-  let claude = readClaude(now);
-  let codex = readCodex(now);
-  if (opts.probe) {
-    if (codex.stale && verifyVendor("codex").ok) {
-      console.error("probing codex (stale data)\u2026");
-      if (probeVendor("codex")) codex = readCodex(now);
-    }
+  const usage = readUsageNow(now);
+  if (opts.probe && usage.codex.stale && verifyVendor("codex").ok) {
+    const model = cheapModel(opts.config, "codex") ?? "gpt-6-luna";
+    console.error(`probing codex with ${model} (no usable reading)\u2026`);
+    if (await probeVendor("codex", model)) usage.codex = carryForward(readCodex(Date.now() / 1e3), now);
   }
-  return { claude, codex };
+  return usage;
+}
+function cheapModel(config2, vendor) {
+  return config2?.bands.find((band) => band.name === "cheap")?.models[vendor] ?? config2?.bands.at(-1)?.models[vendor];
+}
+var SHIPPED_CONFIG = fileURLToPath(new URL("../config/default.json", import.meta.url));
+function configPath() {
+  if (process.env.ALLOYD_CONFIG) return process.env.ALLOYD_CONFIG;
+  const active = join4(alloydHome(), "active.json");
+  return existsSync3(active) ? active : SHIPPED_CONFIG;
 }
 function loadConfig() {
-  const path = process.env.ALLOYD_CONFIG;
-  const json2 = path ? readFileSync(path, "utf8") : readFileSync(new URL("../config/default.json", import.meta.url), "utf8");
-  return parseConfig(json2);
+  return parseConfig(readFileSync3(configPath(), "utf8"));
 }
-function defaultExec(command, options) {
+function driverFromEnv(env = process.env) {
+  return env.ALLOYD_DRIVER === "claude" || env.ALLOYD_DRIVER === "codex" ? env.ALLOYD_DRIVER : void 0;
+}
+function defaultExec(argv, options) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, {
-      cwd: options.cwd,
-      env: options.env,
-      shell: true
+    const [cmd, ...args] = argv;
+    if (!cmd) {
+      reject(new Error("empty dispatch command"));
+      return;
+    }
+    const child = spawn(cmd, args, { cwd: options.cwd, env: options.env, detached: true });
+    if (child.pid) options.onSpawn?.(child.pid);
+    child.stdin.on("error", () => {
     });
-    child.stdin.end();
+    child.stdin.end(options.input);
     let stdout = "";
     let stderr = "";
     let settled = false;
@@ -31378,12 +31761,16 @@ function defaultExec(command, options) {
     const fail = (error51) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timeout);
+      clearTimeout(timer);
       error51.output = output();
       reject(error51);
     };
-    const timeout = setTimeout(() => {
-      child.kill();
+    const timer = setTimeout(() => {
+      try {
+        if (child.pid) process.kill(-child.pid, "SIGTERM");
+      } catch {
+        child.kill();
+      }
       fail(new Error(`dispatch timed out after ${options.timeout}ms`));
     }, options.timeout);
     child.stdout.on("data", (chunk) => {
@@ -31396,107 +31783,163 @@ function defaultExec(command, options) {
     child.once("close", (code) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timeout);
+      clearTimeout(timer);
       resolve({ output: output(), stdout, exitCode: code ?? 1 });
     });
   });
 }
-function formatRouteSummary(route, reason) {
-  return `\u2192 ${route.role}: ${route.vendor}/${route.model} (${route.effort}) \u2014 ${reason}`;
+function formatRouteSummary(route, reason, extra = {}) {
+  const folder = extra.cwd ? ` in ${extra.cwd}` : "";
+  const warnings = (extra.warnings ?? []).map((warning) => `
+\u26A0 ${warning}`).join("");
+  return "\u2192 " + route.role + ": " + route.vendor + "/" + route.model + " (" + route.effort + ")" + folder + " \u2014 " + reason + warnings;
 }
-function extractFinalMessage(vendor, text) {
+function capOutput(text2, logFile, cap = OUTPUT_CAP_BYTES) {
+  const bytes = Buffer.byteLength(text2);
+  if (bytes <= cap) return text2;
+  const buffer = Buffer.from(text2);
+  const half = Math.floor(cap / 2);
+  const head = buffer.subarray(0, half).toString("utf8");
+  const tail = buffer.subarray(bytes - half).toString("utf8");
+  const pointer = logFile ? ` (full output: ${logFile})` : "";
+  return `${head}
+
+\u2026 ${bytes - 2 * half} bytes omitted${pointer} \u2026
+
+${tail}`;
+}
+function writeLog(id, text2) {
   try {
-    if (vendor === "claude") {
-      const parsed = JSON.parse(text);
-      return typeof parsed.result === "string" ? parsed.result : text;
-    }
-    let finalMessage;
-    for (const line of text.split("\n")) {
-      if (!line.trim()) continue;
-      const parsed = JSON.parse(line);
-      if (parsed.type === "item.completed" && parsed.item?.type === "agent_message" && typeof parsed.item.text === "string") {
-        finalMessage = parsed.item.text;
-      }
-      if (parsed.msg?.type === "agent_message" && typeof parsed.msg.message === "string") {
-        finalMessage = parsed.msg.message;
-      }
-    }
-    return finalMessage ?? text;
+    const dir = join4(alloydHome(), "logs");
+    mkdirSync3(dir, { recursive: true });
+    const path = join4(dir, `${id}.log`);
+    writeFileSync3(path, text2);
+    return path;
   } catch {
-    return text;
+    return void 0;
   }
 }
-function prepareDispatch(opts) {
+function codexEvents(text2) {
+  const events = [];
+  for (const line of text2.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const parsed = JSON.parse(line);
+      if (parsed && typeof parsed === "object") events.push(parsed);
+    } catch {
+    }
+  }
+  return events;
+}
+function extractFinalMessage(vendor, text2) {
+  if (vendor === "claude") {
+    try {
+      const parsed = JSON.parse(text2);
+      return typeof parsed.result === "string" ? parsed.result : text2;
+    } catch {
+      return text2;
+    }
+  }
+  let finalMessage;
+  for (const event of codexEvents(text2)) {
+    if (event.type === "item.completed" && event.item?.type === "agent_message" && typeof event.item.text === "string") {
+      finalMessage = event.item.text;
+    }
+    if (event.msg?.type === "agent_message" && typeof event.msg.message === "string") {
+      finalMessage = event.msg.message;
+    }
+  }
+  return finalMessage ?? text2;
+}
+async function prepareDispatch(opts) {
   let route;
   let reason = "";
-  let command = "";
+  const cwd = opts.cwd ?? process.cwd();
   try {
-    const brief = parseBrief(opts.brief);
+    const brief = opts.prompt === void 0 ? parseBrief(opts.brief) : void 0;
     const config2 = loadConfig();
-    const usage = opts.usage ?? readUsage({ probe: opts.probe ?? true });
-    const selection = selectRoute(config2, opts.role, usage);
+    const usage = opts.usage ?? await readUsage({ probe: opts.probe ?? true, config: config2 });
+    const driver = opts.driver === void 0 ? driverFromEnv() : opts.driver ?? void 0;
+    const selection = selectRoute(config2, opts.role, usage, driver);
     route = selection.route;
     reason = selection.reason;
+    if (opts.forceVendor && route.vendor !== opts.forceVendor) {
+      route = substitute(config2, route, opts.forceVendor);
+      reason = `${reason}; forced to ${opts.forceVendor}`;
+    }
+    const models = opts.staleness === false ? void 0 : await loadCodexModels();
+    const warnings = [...stalenessWarnings(config2, models), ...selection.warn ? [selection.warn] : []];
+    if (driver && route.vendor === driver) {
+      return {
+        ok: false,
+        route,
+        reason,
+        command: "",
+        cwd,
+        warnings,
+        keepInSession: true,
+        error: `${opts.role} resolves to ${driver}, the vendor already driving this session \u2014 keep this in-session (do it inline or with a subagent); dispatching would cost the same meter and lose context.`,
+        exitCode: 1
+      };
+    }
     const preflight = (opts.verify ?? verifyVendor)(route.vendor);
     if (!preflight.ok) {
-      return { ok: false, route, reason, command, error: preflight.reason, exitCode: 1 };
+      return { ok: false, route, reason, command: "", cwd, warnings, error: preflight.reason, exitCode: 1 };
     }
-    const pack = buildGroundingPack(process.cwd());
-    const prompt = pack ? `${renderBrief(brief)}
+    const body = brief ? renderBrief(brief) : opts.prompt ?? "";
+    const pack = buildGroundingPack(cwd);
+    const prompt = pack ? `${body}
 
-${pack}` : renderBrief(brief);
-    command = buildDispatch(config2, route, prompt);
-    return { route, reason, command };
+${pack}` : body;
+    const argv = buildArgv(config2, route);
+    return { route, reason, command: argv.join(" "), argv, prompt, cwd, warnings };
   } catch (error51) {
     return {
       ok: false,
       route,
       reason,
-      command,
+      command: "",
+      cwd,
       error: error51 instanceof Error ? error51.message : String(error51),
-      output: error51 instanceof Error && typeof error51.output === "string" ? error51.output : void 0,
       exitCode: 1
     };
   }
 }
-function resultFromExecution(prepared, execution) {
-  const output = extractFinalMessage(prepared.route.vendor, execution.stdout ?? execution.output);
+function resultFromExecution(prepared, execution, logFile) {
+  const output = capOutput(extractFinalMessage(prepared.route.vendor, execution.stdout ?? execution.output), logFile);
+  const base = { ...prepared, logFile, output };
   if (execution.exitCode !== 0) {
-    return {
-      ok: false,
-      ...prepared,
-      output,
-      error: `dispatch command exited with code ${execution.exitCode}`,
-      exitCode: execution.exitCode
-    };
+    return { ok: false, ...base, error: `dispatch command exited with code ${execution.exitCode}`, exitCode: execution.exitCode };
   }
   if (output.trim() === "") {
-    return {
-      ok: false,
-      ...prepared,
-      output,
-      error: "dispatch exited 0 but produced no final message (killed or crashed silently?)",
-      exitCode: 1
-    };
+    return { ok: false, ...base, error: "dispatch exited 0 but produced no final message (killed or crashed silently?)", exitCode: 1 };
   }
-  return { ok: true, ...prepared, output, exitCode: 0 };
+  return { ok: true, ...base, exitCode: 0 };
 }
 async function executeDispatch(prepared, opts = {}) {
+  const id = opts.jobId ?? newJobId();
   try {
-    const execution = await (opts.exec ?? defaultExec)(prepared.command, {
-      cwd: process.cwd(),
+    const execution = await (opts.exec ?? defaultExec)(prepared.argv, {
+      cwd: prepared.cwd,
       env: { ...process.env, ALLOYD_DISPATCH: "1" },
       timeout: DISPATCH_TIMEOUT_MS,
       route: prepared.route,
-      reason: prepared.reason
+      reason: prepared.reason,
+      input: prepared.prompt,
+      onSpawn: opts.onSpawn
     });
-    return resultFromExecution(prepared, execution);
+    const logFile = writeLog(id, execution.output);
+    return { ...resultFromExecution(prepared, execution, logFile), rawOutput: execution.stdout ?? execution.output };
   } catch (error51) {
+    const raw = error51 instanceof Error && typeof error51.output === "string" ? error51.output : void 0;
+    const logFile = raw === void 0 ? void 0 : writeLog(id, raw);
     return {
       ok: false,
       ...prepared,
+      logFile,
       error: error51 instanceof Error ? error51.message : String(error51),
-      output: error51 instanceof Error && typeof error51.output === "string" ? error51.output : void 0,
+      output: raw === void 0 ? void 0 : capOutput(raw, logFile),
+      rawOutput: raw,
       exitCode: 1
     };
   }
@@ -31506,7 +31949,7 @@ async function executeDispatch(prepared, opts = {}) {
 function suggestRole(config2, taskText) {
   const roles = Object.keys(config2.roles);
   if (roles.length === 0) throw new Error("no roles configured");
-  const text = taskText.toLowerCase();
+  const text2 = taskText.toLowerCase();
   const buckets = [
     { role: "reviewer", keywords: ["review", "audit", "critique", "verify", "check over", "code review"] },
     { role: "planner", keywords: ["plan", "design", "spec", "architect", "roadmap", "break down"] },
@@ -31514,7 +31957,7 @@ function suggestRole(config2, taskText) {
   ];
   for (const bucket of buckets) {
     if (!config2.roles[bucket.role]) continue;
-    const matched = bucket.keywords.find((keyword) => text.includes(keyword));
+    const matched = bucket.keywords.find((keyword) => text2.includes(keyword));
     if (matched) return { role: bucket.role, confidence: "high", reason: `matched keyword: ${matched}` };
   }
   return {
@@ -31525,36 +31968,65 @@ function suggestRole(config2, taskText) {
 }
 
 // src/mcp.ts
-var server = new McpServer({ name: "alloyd", version: "0.0.0" });
-var jobs = /* @__PURE__ */ new Map();
-var nextJob = 1;
+function packageVersion() {
+  try {
+    return JSON.parse(readFileSync4(new URL("../package.json", import.meta.url), "utf8")).version ?? "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+var server = new McpServer({ name: "alloyd", version: packageVersion() });
+var results = /* @__PURE__ */ new Map();
+var mine = /* @__PURE__ */ new Set();
+function text(body, isError = false) {
+  return isError ? { isError: true, content: [{ type: "text", text: body }] } : { content: [{ type: "text", text: body }] };
+}
 function formatDispatchResult(result, dryRun = false) {
-  if (!result.ok || !result.route) {
-    const prefix = result.route ? `${formatRouteSummary(result.route, result.reason)}
+  const summary = result.route ? `${formatRouteSummary(result.route, result.reason, { cwd: result.cwd, warnings: result.warnings })}
 ` : "";
-    return {
-      isError: true,
-      content: [{ type: "text", text: `${prefix}${result.output ?? ""}${result.error ?? "dispatch failed"}` }]
-    };
+  if (result.keepInSession) return text(`${summary}${result.error ?? ""}`);
+  const log = result.logFile ? `
+(full log: ${result.logFile})` : "";
+  if (!result.ok || !result.route) {
+    const output = result.output ? `${result.output}
+` : "";
+    return text(`${summary}${output}${result.error ?? "dispatch failed"}${log}`, true);
   }
   if (dryRun) {
-    return {
-      content: [{
-        type: "text",
-        text: JSON.stringify({ command: result.command, route: result.route, reason: result.reason }, null, 2)
-      }]
-    };
+    return text(JSON.stringify({ command: result.command, route: result.route, reason: result.reason, cwd: result.cwd, warnings: result.warnings }, null, 2));
   }
-  return {
-    content: [{ type: "text", text: `${formatRouteSummary(result.route, result.reason)}
-${result.output ?? ""}` }]
-  };
+  return text(`${summary}${result.output ?? ""}${log}`);
+}
+function ageSeconds(record2, now = Date.now()) {
+  return Math.floor(((record2.endedAt ?? now) - record2.startedAt) / 1e3);
+}
+function formatRecord(record2) {
+  const head = `${record2.id} ${record2.status} (${ageSeconds(record2)}s, ${record2.role} \u2192 ${record2.vendor}/${record2.model}, ${record2.source})`;
+  if (record2.status === "starting" || record2.status === "running") return text(head);
+  const error51 = record2.error ? `error: ${record2.error}` : "";
+  if (record2.source === "agent") {
+    return text([head, record2.reportFile ? `report: ${record2.reportFile}` : "", error51].filter(Boolean).join("\n"), record2.status !== "done");
+  }
+  let output = "";
+  try {
+    output = capOutput(extractFinalMessage(record2.vendor, readFileSync4(record2.logFile, "utf8")), record2.logFile);
+  } catch {
+  }
+  return text([head, output, error51, `(full log: ${record2.logFile})`].filter(Boolean).join("\n"), record2.status !== "done");
+}
+function directoryError(cwd) {
+  if (cwd === void 0) return void 0;
+  try {
+    return statSync4(cwd).isDirectory() ? void 0 : `cwd is not a directory: ${cwd}`;
+  } catch {
+    return `cwd does not exist: ${cwd}`;
+  }
 }
 server.registerTool(
   "dispatch",
   {
     title: "Dispatch Alloyd Task",
-    description: "Route a structured task brief to the selected subscription-authenticated vendor CLI. Keep the `files` list narrow \u2014 it is the subagent's grounding scope and the strongest lever on dispatch speed. Set background for result polling.",
+    description: "Route a structured task brief to the selected subscription-authenticated vendor CLI. Keep the `files` list narrow \u2014 it is the subagent's grounding scope and the strongest lever on dispatch speed. Set background to poll with dispatch_result and stop with dispatch_cancel.",
     inputSchema: external_exports.object({
       role: external_exports.string(),
       brief: external_exports.object({
@@ -31565,6 +32037,7 @@ server.registerTool(
         constraints: external_exports.string().describe("Boundaries the work must respect \u2014 what not to change, style, invariants."),
         acceptance: external_exports.string().describe("How to tell the work is done and correct.")
       }),
+      cwd: external_exports.string().optional().describe("Absolute folder the vendor runs in; pass the session's folder. Default: the server's working directory."),
       dry_run: external_exports.boolean().optional(),
       background: external_exports.boolean().optional()
     }),
@@ -31575,21 +32048,60 @@ server.registerTool(
       openWorldHint: true
     }
   },
-  async ({ role, brief, dry_run, background }, extra) => {
-    const prepared = prepareDispatch({ role, brief });
+  async ({ role, brief, cwd, dry_run, background }, extra) => {
+    const badCwd = directoryError(cwd);
+    if (badCwd) return text(badCwd, true);
+    const prepared = await prepareDispatch({ role, brief, cwd });
     if ("ok" in prepared) return formatDispatchResult(prepared);
     if (dry_run) return formatDispatchResult({ ok: true, ...prepared, exitCode: 0 }, true);
     if (background) {
-      const jobId = `job-${nextJob++}`;
-      const job = { promise: executeDispatch(prepared), startedAt: Date.now(), role };
-      jobs.set(jobId, job);
-      void job.promise.then((result) => {
-        job.result = result;
+      const id = newJobId();
+      let config2;
+      try {
+        config2 = loadConfig();
+      } catch {
+      }
+      if (prepared.route.vendor === "codex" && config2) reserveSlot(id, settings(config2).maxCodexJobs);
+      createJob({
+        id,
+        source: "mcp",
+        role,
+        vendor: prepared.route.vendor,
+        model: prepared.route.model,
+        effort: prepared.route.effort,
+        status: "starting",
+        startedAt: Date.now(),
+        cwd: prepared.cwd,
+        logFile: join5(alloydHome(), "logs", `${id}.log`)
+        // executeDispatch's writeLog path for this id
       });
-      return {
-        content: [{ type: "text", text: `${formatRouteSummary(prepared.route, prepared.reason)}
-job: ${jobId} (background)` }]
+      mine.add(id);
+      const onSpawn = (pid) => {
+        try {
+          updateJob(id, { pid, pidStart: processStart(pid), status: "running" });
+        } catch {
+        }
       };
+      void executeDispatch(prepared, { jobId: id, onSpawn }).then((result) => {
+        results.set(id, result);
+        mine.delete(id);
+        releaseSlot(id);
+        try {
+          if (isCancelled(id) || readJob(id)?.status === "cancelled") return;
+          updateJob(id, { status: result.ok ? "done" : "failed", endedAt: Date.now(), error: result.ok ? void 0 : result.error });
+        } catch {
+        }
+      }).catch((error51) => {
+        mine.delete(id);
+        try {
+          releaseSlot(id);
+          if (!isCancelled(id)) updateJob(id, { status: "failed", endedAt: Date.now(), error: error51 instanceof Error ? error51.message : String(error51) });
+        } catch {
+        }
+      });
+      const summary = formatRouteSummary(prepared.route, prepared.reason, { cwd: prepared.cwd, warnings: prepared.warnings });
+      return text(`${summary}
+job: ${id} (background)`);
     }
     const startedAt = Date.now();
     const progressToken = extra._meta?.progressToken;
@@ -31620,7 +32132,7 @@ server.registerTool(
   "dispatch_result",
   {
     title: "Alloyd Dispatch Result",
-    description: "Poll a background dispatch result.",
+    description: "Poll a background dispatch or an intercepted agent job by id.",
     inputSchema: external_exports.object({ job_id: external_exports.string() }),
     annotations: {
       readOnlyHint: true,
@@ -31630,20 +32142,36 @@ server.registerTool(
     }
   },
   async ({ job_id }) => {
-    const job = jobs.get(job_id);
-    if (!job) return { isError: true, content: [{ type: "text", text: `unknown job: ${job_id}` }] };
-    if (!job.result) {
-      const elapsed = Math.floor((Date.now() - job.startedAt) / 1e3);
-      return { content: [{ type: "text", text: `${job_id} running (${elapsed}s elapsed, ${job.role})` }] };
+    const record2 = listJobs().find((job) => job.id === job_id);
+    if (!record2) return text(`unknown job: ${job_id}`, true);
+    const result = results.get(job_id);
+    if (result && record2.status !== "cancelled") return formatDispatchResult(result);
+    return formatRecord(record2);
+  }
+);
+server.registerTool(
+  "dispatch_cancel",
+  {
+    title: "Cancel Alloyd Job",
+    description: "Stop a running background dispatch or agent job; kills its whole process group.",
+    inputSchema: external_exports.object({ job_id: external_exports.string() }),
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false
     }
-    return formatDispatchResult(job.result);
+  },
+  async ({ job_id }) => {
+    const record2 = cancelJob(job_id);
+    return record2 ? text(`${record2.id} ${record2.status}`) : text(`unknown job: ${job_id}`, true);
   }
 );
 server.registerTool(
   "status",
   {
     title: "Alloyd Status",
-    description: "Read both vendors' usage and return the current driver verdict.",
+    description: "Both vendors' usage, the driver verdict, the config file in use, staleness warnings, and running/recent jobs with their log and report paths.",
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -31652,11 +32180,37 @@ server.registerTool(
     }
   },
   async () => {
-    const { claude, codex } = readUsage({ probe: true });
-    const verdict = chooseDriver(claude, codex);
-    return {
-      content: [{ type: "text", text: JSON.stringify({ claude, codex, verdict }, null, 2) }]
-    };
+    let config2;
+    let configError;
+    try {
+      config2 = loadConfig();
+    } catch (error51) {
+      configError = error51 instanceof Error ? error51.message : String(error51);
+    }
+    const { claude, codex } = await readUsage({ probe: true, config: config2 });
+    const warnings = config2 ? stalenessWarnings(config2, await loadCodexModels()) : [];
+    const jobs = listJobs().map((job) => ({
+      id: job.id,
+      source: job.source,
+      role: job.role,
+      route: `${job.vendor}/${job.model}`,
+      status: job.status,
+      ageSeconds: ageSeconds(job),
+      cwd: job.cwd,
+      logFile: job.logFile,
+      reportFile: job.reportFile
+    }));
+    return text(JSON.stringify({
+      version: packageVersion(),
+      config: configPath(),
+      configError,
+      driver: driverFromEnv() ?? null,
+      verdict: chooseDriver(claude, codex),
+      claude,
+      codex,
+      warnings,
+      jobs
+    }, null, 2));
   }
 );
 server.registerTool(
@@ -31674,11 +32228,34 @@ server.registerTool(
       openWorldHint: false
     }
   },
-  async ({ task_text }) => ({
-    content: [{ type: "text", text: JSON.stringify(suggestRole(loadConfig(), task_text), null, 2) }]
-  })
+  async ({ task_text }) => text(JSON.stringify(suggestRole(loadConfig(), task_text), null, 2))
 );
+function shutdown() {
+  for (const id of mine) {
+    try {
+      releaseSlot(id);
+      const before = readJob(id);
+      if (before && (before.status === "starting" || before.status === "running") && cancelJob(id)?.status === "cancelled") {
+        updateJob(id, { error: "the alloyd MCP server exited before the job finished" });
+      }
+    } catch {
+    }
+  }
+  mine.clear();
+}
 async function main() {
+  try {
+    sweepJobs();
+  } catch {
+  }
+  process.stdin.on("end", shutdown);
+  process.on("exit", shutdown);
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+    process.on(signal, () => {
+      shutdown();
+      process.exit(0);
+    });
+  }
   await server.connect(new StdioServerTransport());
 }
 main().catch((error51) => {

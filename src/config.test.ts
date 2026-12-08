@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, dirname } from "node:path";
-import { buildDispatch, parseConfig, resolveRoute, substitute, type RouterConfig } from "./config.ts";
+import { buildArgv, parseConfig, resolveRoute, settings, substitute, type RouterConfig } from "./config.ts";
 
 const CFG: RouterConfig = {
   roles: {
@@ -58,18 +58,35 @@ test("substitute throws when the matching band has no model for the target vendo
   );
 });
 
-test("buildDispatch produces the exact configured command", () => {
-  assert.equal(
-    buildDispatch(CFG, resolveRoute(CFG, "builder"), "fix the parser"),
-    "codex exec --skip-git-repo-check --sandbox workspace-write -m gpt-6.1-terra -c model_reasoning_effort=medium 'fix the parser'",
+test("buildArgv splits the template into argv, drops {prompt}, and fills model/effort", () => {
+  assert.deepEqual(
+    buildArgv(CFG, resolveRoute(CFG, "builder")),
+    ["codex", "exec", "--skip-git-repo-check", "--sandbox", "workspace-write", "-m", "gpt-6.1-terra", "-c", "model_reasoning_effort=medium"],
   );
 });
 
-test("buildDispatch safely shell-quotes embedded single quotes in prompts", () => {
-  assert.equal(
-    buildDispatch(CFG, resolveRoute(CFG, "planner"), "it's a 'test'"),
-    "claude -p --model sonnet-5 --effort medium 'it'\\''s a '\\''test'\\'''",
-  );
+test("buildArgv write:false swaps the codex sandbox to read-only and adds plan mode for claude", () => {
+  const codex = buildArgv(CFG, { ...resolveRoute(CFG, "builder"), write: false });
+  assert.equal(codex[codex.indexOf("--sandbox") + 1], "read-only");
+  assert.equal(codex.filter((part) => part === "--sandbox").length, 1);
+  const claude = buildArgv(CFG, { ...resolveRoute(CFG, "planner"), write: false });
+  assert.deepEqual(claude.slice(-2), ["--permission-mode", "plan"]);
+});
+
+test("buildArgv write:false appends a read-only sandbox when the codex template has none", () => {
+  const cfg: RouterConfig = { ...CFG, dispatch: { ...CFG.dispatch, codex: "codex exec -m {model} -c model_reasoning_effort={effort}" } };
+  assert.deepEqual(buildArgv(cfg, { ...resolveRoute(cfg, "builder"), write: false }).slice(-2), ["--sandbox", "read-only"]);
+});
+
+test("resolveRoute carries write:false from the tier", () => {
+  const cfg: RouterConfig = { ...CFG, roles: { ...CFG.roles, reviewer: { vendor: "claude", model: "opus-4.8", effort: "high", write: false, prefer: "other" } } };
+  assert.equal(resolveRoute(cfg, "reviewer").write, false);
+  assert.equal("write" in resolveRoute(cfg, "builder"), false);
+});
+
+test("settings fills defaults for intercept, holdPercent and maxCodexJobs", () => {
+  assert.deepEqual(settings(CFG), { intercept: { grunt: "grunt", reviewer: "reviewer" }, holdPercent: 95, maxCodexJobs: 3 });
+  assert.equal(settings({ ...CFG, maxCodexJobs: 1 }).maxCodexJobs, 1);
 });
 
 test("parseConfig rejects a config whose role model is absent from every band", () => {
@@ -154,16 +171,32 @@ test("parseConfig rejects a missing dispatch key", () => {
   assert.throws(() => parseConfig(bad), /dispatch/i);
 });
 
-test("parseConfig rejects a dispatch template missing {prompt}", () => {
-  const bad = JSON.stringify({
-    roles: { builder: { vendor: "codex", model: "gpt-6.1-terra", effort: "medium" } },
-    bands: [{ name: "value", models: { claude: "sonnet-5", codex: "gpt-6.1-terra" } }],
-    dispatch: {
-      claude: "claude -p --model {model} --effort {effort}",
-      codex: "codex exec -m {model} -c model_reasoning_effort={effort} {prompt}",
-    },
+test("parseConfig accepts templates without {prompt} (prompt goes on stdin)", () => {
+  const raw = JSON.stringify({
+    roles: CFG.roles,
+    bands: CFG.bands,
+    dispatch: { claude: "claude -p --model {model} --effort {effort}", codex: "codex exec -m {model} -c model_reasoning_effort={effort}" },
   });
-  assert.throws(() => parseConfig(bad), /claude.*\{prompt\}/i);
+  assert.doesNotThrow(() => parseConfig(raw));
+});
+
+test("parseConfig rejects quotes or shell syntax in a dispatch template", () => {
+  for (const codex of ["codex exec -m {model} -c 'x={effort}'", "codex exec -m {model} {effort} | tee out", "codex exec -m $M {model} {effort}"]) {
+    const bad = JSON.stringify({ roles: CFG.roles, bands: CFG.bands, dispatch: { ...CFG.dispatch, codex } });
+    assert.throws(() => parseConfig(bad), /codex must be plain words/i, codex);
+  }
+});
+
+test("parseConfig validates write, prefer, intercept and numeric settings", () => {
+  const base = { roles: CFG.roles, bands: CFG.bands, dispatch: CFG.dispatch };
+  const cases: Array<[unknown, RegExp]> = [
+    [{ ...base, roles: { ...CFG.roles, x: { vendor: "codex", model: "gpt-6.1-terra", effort: "low", write: "no" } } }, /write must be a boolean/],
+    [{ ...base, roles: { ...CFG.roles, x: { vendor: "codex", model: "gpt-6.1-terra", effort: "low", prefer: "codex" } } }, /prefer must be "other"/],
+    [{ ...base, intercept: { grunt: "ghost" } }, /intercept grunt names unknown role ghost/],
+    [{ ...base, maxCodexJobs: -1 }, /maxCodexJobs must be a non-negative number/],
+    [{ ...base, calibrated: "soon" }, /calibrated must be an ISO date/],
+  ];
+  for (const [cfg, pattern] of cases) assert.throws(() => parseConfig(JSON.stringify(cfg)), pattern);
 });
 
 test("the shipped default config parses and validates", () => {

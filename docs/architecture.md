@@ -26,17 +26,63 @@ The router is a **primitive** split by a hard line into two components:
 
 The purity/testability claim applies to the **core only**.
 
-### Surfaces (three, over one core)
+### Surfaces (four, over one core)
 
 | Surface | What it is | Ships |
 |---------|-----------|-------|
-| Session-level router | Reads both meters, answers "which CLI drives this session?" | core surface |
-| MCP server | Dispatch tool both Claude Code and Codex register | primary work-unit surface |
+| Agent interception | Claude Code hooks module (`hooks/intercept.tsx`): `grunt`/`reviewer` subagent calls go to Codex when it has more headroom | primary on Claude Code |
+| MCP server | Dispatch tool both Claude Code and Codex register | explicit work-unit surface; primary on Codex |
+| Session-level router | Reads both meters, answers "which CLI drives this session?" (`alloyd status`, MCP `status`) | core surface |
 | CLI wrapper | Thin wrapper over the same core for manual/scripted use | alongside MCP |
 
-The MCP tool is the primary affordance because models invoke tools more reliably
-than they follow markdown prose — on Codex especially, the routed path becomes
-the natural one.
+Interception is the primary affordance on Claude Code because it needs no
+change in habit: the model delegates to its usual subagents and alloyd decides
+the vendor. The MCP tool stays the explicit path (a `builder` brief, or any
+dispatch from a Codex-driven session).
+
+### Agent interception (Claude Code)
+
+`hooks/intercept.tsx` is the plugin's one hooks module (it also carries the
+usage writer). A main-loop `tool.call` on the Agent tool whose `subagent_type`
+is in the config's `intercept` map (default `grunt→grunt`, `reviewer→reviewer`)
+runs `dist/dispatch-cli.js agent`, which makes every refusing decision before
+anything launches: route against live usage, `prefer: "other"`, the driver
+guard, the Codex preflight, the `Verify:` line (required for grunt), the
+`maxCodexJobs` cap, a tree snapshot, and an optional worktree when the call asks
+for `isolation: "worktree"`. A refusal returns `next(e)`: the Claude subagent
+runs as usual, with a context note naming the reason.
+
+A launch returns `status: "async_launched"` (agent id `alloyd-<job>`) without
+calling `next`, and a detached runner does the work: the agent definition's body
+is prepended to the brief, Codex runs (read-only sandbox for `write: false`
+roles), alloyd re-runs the Verify command itself, attributes edits from Codex's
+`file_change` events (whole-tree diff with a warning when it reports none), and
+writes a plain-text report. A watcher on `$.clock` polls this session's job
+records and delivers each finished job as a notice built only from alloyd's own
+strings (ids, route, exit code, counts, the report path), so no Codex-authored
+text enters a user turn; Claude reads the report as a tool result. A Codex
+failure that left no edits re-runs the call on Claude via `$.agent.spawn`,
+unless the Claude meter is unknown or at `holdPercent`; a failure that left
+edits is reported with the diff and never re-run.
+
+Jobs are records in `~/.claude/alloyd/jobs/<id>.json` (written temp+rename,
+delivery claimed by exclusive create, so a reload or a second process never
+delivers twice). Each stored pid carries its process start time, so a recycled
+pid is never taken for a job or signalled. The runner is detached in its own
+process group and survives a module reload; `session.start` re-arms the
+watcher, and `turn.complete` re-arms one that stopped (a refused `clock.every`
+period ends it). The hook picks the job id, so a launch it gives up on (Esc, or
+the launcher failing) is cancelled. `dispatch_cancel` kills the group. The MCP
+server cancels its own background jobs when it exits. A 24 h sweep removes old
+records, their logs, reports and specs, and their worktrees when clean (git
+keeps a worktree with edits and a branch with unmerged commits).
+
+The module also draws a Codex badge on routed Agent rows (`ui.render ToolUse`)
+and a Codex meter row above the prompt (`ui.render AbovePrompt`, from a
+`$.state` value the watcher refreshes; drawing never waits on the CLI), and
+exposes `$.alloyd { usage, wouldRoute }` (contract `types/index.d.ts`) so a mod
+above it, such as modboard, can read both meters and let its usage hold pass the
+calls alloyd will send to Codex. Callers must treat `$.alloyd` as optional.
 
 ### Data flow (work-unit dispatch)
 
@@ -53,7 +99,22 @@ task text ──▶ [role suggester] ──▶ role ──▶ [routing core]
 
 Dispatched work starts **cold** (no conversation context), so the driver must
 write a self-contained **task brief** (goal, files, constraints, acceptance
-criteria) as the dispatch prompt. The router passes the brief verbatim.
+criteria) as the dispatch prompt. The router passes the brief verbatim on the
+child's stdin; templates are split into argv and run without a shell, and
+templates with quotes or shell syntax are refused.
+
+**Driver guard.** Each registration names its driver (`ALLOYD_DRIVER=claude`
+in the plugin's `.mcp.json`, `codex` in Codex's `config.toml`). A role with
+`prefer: "other"` resolves to the non-driving vendor, and a route that lands on
+the driver returns "keep this in-session" instead of spawning a copy of itself.
+
+**Output and cleanup.** Every returned output is capped (6 KB head + tail, the
+omitted size stated) and the full log is written to
+`~/.claude/alloyd/logs/<id>.log`. A dispatch can take an optional `cwd`, echoed
+in the route line. The child runs in its own process group, so a timeout kills
+the whole tree. Status and the route line warn when a band's Codex model is
+missing or legacy in `codex debug models` (cached 24 h) or the config's
+`calibrated` date is over 90 days old.
 
 **Grounding the cold subagent.** Two levers cut how much a cold dispatch must
 explore before it can work. (1) The rendered brief instructs the subagent to
@@ -64,34 +125,40 @@ the strongest lever on dispatch latency. (2) The pipeline appends a capped
 `CLAUDE.md`/`AGENTS.md` code map each CLI already auto-loads (prose → exact
 paths). Set `ALLOYD_NO_GROUNDING=1` to disable the map.
 
-**Async execution + clean output.** `runDispatch` is async: it splits into a
-synchronous `prepareDispatch` (preflight → select → build command) and an async
-`executeDispatch` (streams the child via `spawn`, never blocking the event loop
+**Async execution + clean output.** `runDispatch` is async: it splits into
+`prepareDispatch` (read usage, probing only without a usable reading →
+preflight → select → build argv) and `executeDispatch` (streams the child via `spawn`, never blocking the event loop
 for the 30-min dispatch window). The dispatch templates request structured
 output (`claude -p --output-format json`, `codex exec --json`); the pipeline
 parses the child's **stdout** into a clean final message
 (`extractFinalMessage`), falling back to raw text, so a dispatch returns a
 subagent-style conclusion rather than a terminal blob. The MCP `dispatch` tool
-takes `background: true` to return a `job-N` id immediately and poll it with
-`dispatch_result` — the lever for fanning out independent dispatches without
-serially waiting on each.
+takes `background: true` to return a job id immediately and poll it with
+`dispatch_result` (or stop it with `dispatch_cancel`) — the lever for fanning
+out independent dispatches without serially waiting on each. Background jobs
+are the same job records the interception uses, so `status` lists both.
 
 ### Live usage awareness
 
-- **Claude side:** Claude Code statusline payload carries first-party
-  `rate_limits.five_hour.used_percentage` / `.seven_day.used_percentage` + reset
-  timestamps. A statusline cache hook writes the object to
-  `~/.claude/usage-status.json`; the router reads that file.
+- **Claude side:** Claude Code reports first-party rate limits (5-hour and
+  7-day `used_percentage` + reset timestamps). Two writers keep
+  `~/.claude/usage-status.json` current with the same merge rules: the plugin's
+  usage writer (`hooks/usage-writer.ts`, on `session.measure`, in every
+  session including the desktop and web apps) and the CLI statusline hook
+  below. The router reads that file.
 - **ChatGPT/Codex side (Codex CLI 0.144.1+):** session rollout
   logs `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` carry first-party
   `rate_limits` (`primary.used_percent`, `window_minutes`, `resets_at`,
   `plan_type`). Router parses the newest session file.
-- **Staleness rule (asymmetric):** both sources are timestamped with a ~10-min
-  TTL. **Codex stale → actively probe** (`codex exec` no-op rewrites its rollout
-  log), then re-read. **Claude stale → fall back to static policy**: headless
-  `claude -p` does not run the statusline hook, so a probe cannot refresh
-  `usage-status.json`; that cache stays fresh only during interactive Claude Code
-  use. A failed Codex probe means usage is unknown and the router uses static
+- **Staleness rule:** an old reading still counts until its tightest window
+  resets (usage only rises within a window, so it is a lower bound), flagged
+  `carried`; the writers write only on change, so a quiet session leaves an old
+  timestamp on a current reading. A reading whose window has reset is unknown.
+  **Codex unknown → probe** (a no-op `codex exec` on the cheap band, async,
+  rewrites its rollout log), then re-read; the probe is skipped while the cached
+  reading is below 80% and its reset has not passed. The interception watcher
+  also probes every 10 min while Codex has no reading. **Claude unknown → static
+  policy.** A failed probe means usage is unknown and the router uses static
   policy.
 
 The router is **symmetric from day one**: either CLI can drive; a Codex-driven
@@ -135,9 +202,15 @@ derived from published benchmark results):
 
 | Band | Claude | ChatGPT |
 |------|--------|---------|
-| Frontier | Opus 4.8 | GPT-5.6 Sol |
-| Value/mid | Sonnet 5 | GPT-5.6 Terra |
-| Cheap | Haiku 4.5 | GPT-5.6 Luna |
+| Frontier | Opus 5.5 | GPT-6.2 Sol |
+| Value/mid | Sonnet 5.5 | GPT-6.1 Terra |
+| Cheap | Haiku 5.5 | GPT-6 Luna |
+
+A role tier may also set `write: false` (Codex `--sandbox read-only`, Claude
+`--permission-mode plan`) and `prefer: "other"`. Top-level settings:
+`intercept` (subagent type → role), `holdPercent` (95), `maxCodexJobs` (3),
+`calibrated` (ISO date). The config file is `ALLOYD_CONFIG`, else
+`~/.claude/alloyd/active.json`, else the shipped default; `status` names which.
 
 Bands may now be **one-sided** (`Band.models` is `Partial<Record<Vendor,string>>`):
 a band with a model on only one vendor is legal, `substitute()` refuses across to a
@@ -166,22 +239,20 @@ stay-with-warn rather than a failed dispatch.
   pre-labeling it — mitigated by the router accepting task text and suggesting a
   role.
 
-### Dispatch-vs-keep rule
-- **What:** *Do lightweight coordination/planning inline. Route a substantial
-  work unit through the router when the driver's meter is the constraint and a
-  self-contained brief can fully specify the work; keep it on the driver's side
-  (inline, or a subagent where the CLI has them) when "good" is more than the
-  acceptance criteria can state.*
-- **Why:** Load only spreads at a **dispatch boundary** — everything kept on
-  the driver's side burns the driver's meter. But a brief is a lossy channel: work whose
-  quality bar can't be written down comes back passing every stated criterion
-  and still wrong, and the rewrite costs more than dispatch saved. The rule also
-  gives a floor so the router doesn't fire on one-line edits where dispatch
-  overhead would exceed the work.
-- **Tradeoff:** The model judges brief-completeness on the fly, so meter spread
-  is no longer guaranteed for every substantial unit — the earlier
-  "dispatch everything" rule bought spread at the cost of quality on work
-  acceptance criteria can't capture.
+### Delegate as usual; the Verify line is the opt-in (0.2.0)
+- **What:** The ambient rule no longer asks the model to pick a lane. It
+  delegates to its usual subagents; alloyd routes `grunt` and `reviewer` calls.
+  A grunt brief is Codex-eligible only with a `Verify: <command>` line, which
+  alloyd re-runs itself. Codex reports are leads to check. Explicit `dispatch`
+  stays for briefs the model chooses to send, and never targets the driver.
+- **Why:** The 0.1.x dispatch-vs-keep rule relied on the model choosing
+  dispatch, and it rarely did; delegation to a subagent is already the habit.
+  The Verify line keeps the brief-is-lossy concern honest: only work with an
+  executable acceptance check crosses vendors, and the result is checked by a
+  command, not by the delegate's own claim.
+- **Tradeoff:** Spread now depends on how often briefs carry a Verify line, and
+  the hook adds a node launch to every mapped Agent call. Explore and other
+  subagent types stay on Claude.
 
 ### MCP server as the primary surface
 - **What:** One MCP server both vendors register; CLI wrapper is secondary.
@@ -282,3 +353,15 @@ dispatched work continues to run in the user's real environment.
   error** rather than dispatching.
 - **Both platforms hot** — route to whichever meter has more remaining headroom
   and emit a warning; never silently stall.
+- **Interception limits** — a job's notice reaches only the main conversation
+  of the session that launched it, so a headless `claude -p` run exits before
+  it arrives; delivery waits on a 10 s poll; the harness's own task controls
+  (TaskStop, SendMessage) do not reach an alloyd job (use `dispatch_cancel`).
+  Esc is noticed only once the launcher returns (`$.process.run` takes no
+  signal), so a Codex job may run for a few seconds before its cancel. Every
+  Agent call whose type is in the `intercept` map starts one `node` process for
+  the launcher, even when it stays on Claude. Job records are keyed by session
+  id; whether `/clear` changes it, and so orphans the notices of jobs launched
+  before it, is unverified. The MCP server's in-memory results map is never
+  pruned (one entry per background dispatch for the server's life). An MCP
+  background job cancelled by the server's exit keeps no partial log.

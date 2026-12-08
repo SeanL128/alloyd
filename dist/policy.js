@@ -2,7 +2,24 @@ import { resolveRoute, substitute } from "./config.js";
 import { known, maxUsed } from "./usage.js";
 // ASSUMPTION: Keep the pinned threshold local because usage.ts may only export known/maxUsed.
 const HOT_PERCENT = 80;
-export function selectRoute(config, role, usage) {
+// prefer:"other" (cross-vendor review): move off the driving vendor unless the
+// other one is hot. Applied after the headroom rule, so a hot meter still wins.
+export function selectRoute(config, role, usage, driver) {
+    const selection = selectByHeadroom(config, role, usage);
+    if (config.roles[role]?.prefer !== "other" || !driver || selection.route.vendor !== driver)
+        return selection;
+    const other = driver === "claude" ? "codex" : "claude";
+    if (known(usage[other]) && maxUsed(usage[other]) >= HOT_PERCENT) {
+        return { ...selection, reason: `prefers the non-driving vendor, but ${other} is hot (${Math.round(maxUsed(usage[other]))}%) — staying on ${driver}` };
+    }
+    try {
+        return { route: substitute(config, selection.route, other), reason: `prefers the non-driving vendor → ${other}`, substituted: true };
+    }
+    catch {
+        return { ...selection, reason: `prefers the non-driving vendor, but ${selection.route.model} has no ${other} peer — staying` };
+    }
+}
+function selectByHeadroom(config, role, usage) {
     const route = resolveRoute(config, role);
     const preferred = usage[route.vendor];
     if (!known(preferred)) {

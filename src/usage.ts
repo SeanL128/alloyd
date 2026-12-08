@@ -5,6 +5,7 @@ export type VendorUsage = {
   windows: UsageWindow[];
   freshnessTs: number; // epoch seconds
   stale?: boolean;
+  carried?: boolean; // stale but its window has not reset: still used, as a lower bound
 };
 export type Verdict = { driver: Vendor | null; reason: string; warn?: string };
 

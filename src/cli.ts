@@ -16,7 +16,7 @@ function fmt(u: VendorUsage, now: number): string {
 }
 
 const now = Date.now() / 1000;
-const { claude, codex } = readUsage({ probe: !process.argv.includes("--no-probe") });
+const { claude, codex } = await readUsage({ probe: !process.argv.includes("--no-probe") });
 const verdict = chooseDriver(claude, codex);
 
 const json = process.argv.includes("--json");

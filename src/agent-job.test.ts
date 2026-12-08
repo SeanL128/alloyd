@@ -1,0 +1,161 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { decideIntercept, deliverableJobs, findAgentBody, launchAgentJob, verifyLine } from "./agent-job.ts";
+import { readJob } from "./jobs.ts";
+import { verifyVendor } from "./preflight.ts";
+import type { RouterConfig } from "./config.ts";
+import type { VendorUsage } from "./usage.ts";
+
+const CONFIG: RouterConfig = {
+  roles: {
+    grunt: { vendor: "codex", model: "gpt-6.1-terra", effort: "medium" },
+    reviewer: { vendor: "claude", model: "claude-opus-5-5", effort: "high", write: false, prefer: "other" },
+  },
+  bands: [
+    { name: "frontier", models: { claude: "claude-opus-5-5", codex: "gpt-6.2-sol" } },
+    { name: "value", models: { claude: "claude-sonnet-5-5", codex: "gpt-6.1-terra" } },
+  ],
+  dispatch: { claude: "claude -p --model {model} --effort {effort}", codex: "codex exec -m {model} -c model_reasoning_effort={effort}" },
+};
+
+function usage(claude: number | null, codex: number | null): { claude: VendorUsage; codex: VendorUsage } {
+  const now = Date.now() / 1000;
+  const reading = (vendor: "claude" | "codex", used: number | null): VendorUsage =>
+    used === null
+      ? { vendor, windows: [], freshnessTs: 0, stale: true }
+      : { vendor, windows: [{ usedPercent: used, resetsAt: now + 3600 }], freshnessTs: now, stale: false };
+  return { claude: reading("claude", claude), codex: reading("codex", codex) };
+}
+
+const GRUNT = { subagentType: "grunt", prompt: "Rename foo to bar.\nVerify: npm test" };
+const REVIEWER = { subagentType: "reviewer", prompt: "Review the diff." };
+
+test("verifyLine reads a Verify: line anywhere in the brief", () => {
+  assert.equal(verifyLine("do x\n  Verify:  npm test -- --grep y  \nmore"), "npm test -- --grep y");
+  assert.equal(verifyLine("no line here; Verify: inline does not count"), undefined);
+  assert.equal(verifyLine("Verify:   "), undefined);
+});
+
+test("decideIntercept: grunt goes to codex when Codex has more headroom", () => {
+  const decision = decideIntercept(CONFIG, GRUNT, usage(70, 20), 0);
+  assert.ok("route" in decision);
+  if (!("route" in decision)) return;
+  assert.deepEqual([decision.route.vendor, decision.route.model, decision.verify, decision.write], ["codex", "gpt-6.1-terra", "npm test", true]);
+});
+
+test("decideIntercept: the stay matrix", () => {
+  const cases: Array<[string, ReturnType<typeof decideIntercept>, RegExp]> = [
+    ["unmapped type", decideIntercept(CONFIG, { subagentType: "Explore", prompt: "x" }, usage(70, 20), 0), /not in the intercept map/],
+    ["grunt without Verify", decideIntercept(CONFIG, { subagentType: "grunt", prompt: "x" }, usage(70, 20), 0), /no `Verify: <cmd>` line/],
+    ["codex unknown", decideIntercept(CONFIG, GRUNT, usage(70, null), 0), /Codex usage unknown/],
+    ["codex hot", decideIntercept(CONFIG, GRUNT, usage(99, 85), 0), /Codex is hot \(85%\)/],
+    ["claude has as much headroom", decideIntercept(CONFIG, GRUNT, usage(20, 20), 0), /Claude has as much headroom/],
+    ["cap reached", decideIntercept(CONFIG, GRUNT, usage(70, 20), 3), /3 Codex jobs already running \(maxCodexJobs 3\)/],
+    ["map to undefined role", decideIntercept({ ...CONFIG, intercept: { grunt: "ghost" } }, GRUNT, usage(70, 20), 0), /does not define/],
+  ];
+  for (const [name, decision, pattern] of cases) {
+    assert.ok("stay" in decision, name);
+    if ("stay" in decision) assert.match(decision.stay, pattern, name);
+  }
+});
+
+test("decideIntercept: reviewer goes cross-vendor read-only without a Verify line, even when Claude is cooler", () => {
+  const decision = decideIntercept(CONFIG, REVIEWER, usage(10, 40), 0);
+  assert.ok("route" in decision);
+  if (!("route" in decision)) return;
+  assert.deepEqual([decision.route.vendor, decision.route.model, decision.write, decision.verify], ["codex", "gpt-6.2-sol", false, undefined]);
+});
+
+test("decideIntercept: a custom intercept map and cap apply", () => {
+  const cfg: RouterConfig = { ...CONFIG, intercept: { worker: "grunt" }, maxCodexJobs: 1 };
+  assert.ok("route" in decideIntercept(cfg, { ...GRUNT, subagentType: "worker" }, usage(70, 20), 0));
+  assert.ok("stay" in decideIntercept(cfg, GRUNT, usage(70, 20), 0));
+  assert.ok("stay" in decideIntercept(cfg, { ...GRUNT, subagentType: "worker" }, usage(70, 20), 1));
+});
+
+const dir = mkdtempSync(join(tmpdir(), "alloyd-agents-"));
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+test("findAgentBody strips frontmatter, matches by name, user agents before project", () => {
+  const home = join(dir, "home");
+  const project = join(dir, "project");
+  mkdirSync(join(home, ".claude", "agents"), { recursive: true });
+  mkdirSync(join(project, ".claude", "agents"), { recursive: true });
+  writeFileSync(join(home, ".claude", "agents", "worker.md"), "---\nname: grunt\nmodel: sonnet\n---\n\nUser grunt body.\n");
+  writeFileSync(join(project, ".claude", "agents", "grunt.md"), "---\nname: grunt\n---\nProject grunt body.");
+  writeFileSync(join(project, ".claude", "agents", "reviewer.md"), "No frontmatter reviewer.");
+
+  assert.equal(findAgentBody("grunt", project, home), "User grunt body.");
+  assert.equal(findAgentBody("reviewer", project, home), "No frontmatter reviewer.");
+  assert.equal(findAgentBody("missing", project, home), undefined);
+});
+
+// A launch against a temp git repo and a fresh ALLOYD_HOME (which does not exist yet).
+function withLaunchHome(fn: (root: string, repo: string) => void): void {
+  const root = mkdtempSync(join(tmpdir(), "alloyd-launch-"));
+  const repo = join(root, "repo");
+  mkdirSync(repo);
+  execFileSync("git", ["init", "-q"], { cwd: repo });
+  writeFileSync(join(repo, "a.js"), "x\n");
+  const configFile = join(root, "config.json");
+  writeFileSync(configFile, JSON.stringify(CONFIG));
+  const saved = { home: process.env.ALLOYD_HOME, config: process.env.ALLOYD_CONFIG };
+  process.env.ALLOYD_HOME = join(root, "home");
+  process.env.ALLOYD_CONFIG = configFile;
+  try {
+    fn(root, repo);
+  } finally {
+    process.env.ALLOYD_HOME = saved.home;
+    process.env.ALLOYD_CONFIG = saved.config;
+    if (saved.home === undefined) delete process.env.ALLOYD_HOME;
+    if (saved.config === undefined) delete process.env.ALLOYD_CONFIG;
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// Regression: on a fresh ALLOYD_HOME the spec was written before anything made jobs/ (first live e2e).
+test("launchAgentJob launches on a fresh alloyd home, under the hook's id", (t) => {
+  if (!verifyVendor("codex").ok) return t.skip("codex not installed here");
+  withLaunchHome((root, repo) => {
+    let spawned = "";
+    const out = launchAgentJob(
+      { id: "mxf0at5g-hook01", subagentType: "grunt", prompt: "Do it.\nVerify: true", description: "d", cwd: repo, session: "s1" },
+      { usage: usage(70, 9), spawnRunner: (id) => ((spawned = id), undefined) },
+    );
+    assert.ok("launched" in out, JSON.stringify(out));
+    assert.equal(out.launched.id, "mxf0at5g-hook01");
+    assert.equal(spawned, out.launched.id);
+    assert.ok(existsSync(join(root, "home", "jobs", `${out.launched.id}.spec.json`)));
+    const record = readJob(out.launched.id);
+    assert.equal(record?.status, "starting");
+    assert.equal(record?.pid, process.pid, "the launcher holds the record until the runner takes it");
+    assert.ok(record?.pidStart && record.launchedAt && record.specFile);
+  });
+});
+
+test("launchAgentJob ignores a malformed hook id", (t) => {
+  if (!verifyVendor("codex").ok) return t.skip("codex not installed here");
+  withLaunchHome((_, repo) => {
+    const out = launchAgentJob({ id: "../../x", subagentType: "grunt", prompt: "Do it.\nVerify: true", cwd: repo }, { usage: usage(70, 9), spawnRunner: () => undefined });
+    assert.ok("launched" in out && /^[0-9a-z]+-[0-9a-z]+$/.test(out.launched.id), JSON.stringify(out));
+  });
+});
+
+test("a refusal after the record exists frees the slot and leaves nothing to deliver", (t) => {
+  if (!verifyVendor("codex").ok) return t.skip("codex not installed here");
+  withLaunchHome((root, repo) => {
+    // A repo with no commit has no HEAD, so `git worktree add` fails.
+    const out = launchAgentJob(
+      { id: "mxf0at5g-wt0001", subagentType: "grunt", prompt: "Do it.\nVerify: true", cwd: repo, session: "s1", isolation: "worktree" },
+      { usage: usage(70, 9), spawnRunner: () => assert.fail("no runner on a refusal") },
+    );
+    assert.deepEqual(out, { stay: "could not create the requested worktree" });
+    assert.equal(readJob("mxf0at5g-wt0001")?.delivered, true);
+    assert.deepEqual(deliverableJobs("s1").deliver, []);
+    assert.equal(existsSync(join(root, "home", "slots", "0")), false);
+  });
+});

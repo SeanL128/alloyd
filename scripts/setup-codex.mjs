@@ -228,7 +228,7 @@ function main() {
   const mcpEntry = existsSync(join(repoRoot, "dist", "mcp.js"))
     ? join(repoRoot, "dist", "mcp.js")
     : join(repoRoot, "src", "mcp.ts");
-  const registration = `[mcp_servers.alloyd]\ncommand = "node"\nargs = [${JSON.stringify(mcpEntry)}]\n`;
+  const registration = `[mcp_servers.alloyd]\ncommand = "node"\nargs = [${JSON.stringify(mcpEntry)}]\nenv = { ALLOYD_DRIVER = "codex" }\n`;
   const hookCommand = `node ${join(repoRoot, "hooks", "enforce-router.mjs")}`;
   const agentsContent = updateAgentsContent(readFileOrEmpty(agentsPath), snippet);
   const configContent = updateConfigContent(readFileOrEmpty(configPath), registration);

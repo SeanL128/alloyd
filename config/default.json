@@ -1,20 +1,28 @@
 {
-  "_note": "Default role/tier map shipped with alloyd. Recalibrated 2026-12-08 from Artificial Analysis Intelligence Index v5.0.2 at medium/high effort (first calibrated 2026-07-17) — full dataset + derivation in docs/calibration/benchmark-data.md. The shipped bands are plan-universal. Fable and GPT-6.2 Astra are left out: Fable is plan-gated, and Astra has no Claude peer at medium/high effort (see docs/calibration/benchmark-data.md). The planner/builder/reviewer roles are ILLUSTRATIVE STARTING EXAMPLES, not a required set — roles are user-defined aliases over (band, effort) points; rename/replace them freely (the config-setup skill personalizes them). Every role's model MUST appear in a band so cross-vendor failover can substitute an equal-caliber tier. Edit freely — nothing here is baked into code. Dispatch templates are user-editable but must keep the {model}, {effort}, and {prompt} placeholders.",
+  "_note": "Default role/tier map shipped with alloyd. Recalibrated 2026-12-08 from Artificial Analysis Intelligence Index v5.0.2 at medium/high effort (first calibrated 2026-07-17) — full dataset + derivation in docs/calibration/benchmark-data.md. The shipped bands are plan-universal. Fable and GPT-6.2 Astra are left out: Fable is plan-gated, and Astra has no Claude peer at medium/high effort (see docs/calibration/benchmark-data.md). The planner/builder/grunt/reviewer roles are ILLUSTRATIVE STARTING EXAMPLES, not a required set — roles are user-defined aliases over (band, effort) points; rename/replace them freely (the config-setup skill personalizes them). Every role's model MUST appear in a band so cross-vendor failover can substitute an equal-caliber tier. Edit freely — nothing here is baked into code. Dispatch templates are user-editable but must keep the {model} and {effort} placeholders; the prompt goes on stdin, and templates may not contain quotes or shell syntax (they are split into argv, no shell). `calibrated` is the date the bands were last checked; status warns after 90 days.",
+  "calibrated": "2026-12-08",
   "roles": {
     "planner": {
       "vendor": "claude",
-      "model": "claude-sonnet-5-5",
-      "effort": "high"
+      "model": "claude-opus-5-5",
+      "effort": "medium"
     },
     "builder": {
       "vendor": "codex",
       "model": "gpt-6.2-sol",
       "effort": "medium"
     },
+    "grunt": {
+      "vendor": "codex",
+      "model": "gpt-6.1-terra",
+      "effort": "medium"
+    },
     "reviewer": {
       "vendor": "claude",
       "model": "claude-opus-5-5",
-      "effort": "high"
+      "effort": "high",
+      "write": false,
+      "prefer": "other"
     }
   },
   "bands": [
@@ -41,7 +49,7 @@
     }
   ],
   "dispatch": {
-    "claude": "claude -p --output-format json --model {model} --effort {effort} {prompt}",
-    "codex": "codex exec --skip-git-repo-check --sandbox workspace-write --json -m {model} -c model_reasoning_effort={effort} {prompt}"
+    "claude": "claude -p --output-format json --model {model} --effort {effort}",
+    "codex": "codex exec --skip-git-repo-check --sandbox workspace-write --json -m {model} -c model_reasoning_effort={effort}"
   }
 }

@@ -1,3 +1,11 @@
+export const DEFAULT_INTERCEPT = { grunt: "grunt", reviewer: "reviewer" };
+export function settings(config) {
+    return {
+        intercept: config.intercept ?? DEFAULT_INTERCEPT,
+        holdPercent: config.holdPercent ?? 95,
+        maxCodexJobs: config.maxCodexJobs ?? 3,
+    };
+}
 // Static-policy resolution: a role maps to its configured tier, verbatim.
 // This is the floor — deterministic, usage-blind. Usage-aware routing (later)
 // layers on top by calling substitute() when the preferred vendor is exhausted.
@@ -7,7 +15,10 @@ export function resolveRoute(config, role) {
         const known = Object.keys(config.roles).join(", ") || "(none)";
         throw new Error(`unknown role: ${role}. known roles: ${known}`);
     }
-    return { role, vendor: tier.vendor, model: tier.model, effort: tier.effort };
+    const route = { role, vendor: tier.vendor, model: tier.model, effort: tier.effort };
+    if (tier.write === false)
+        route.write = false;
+    return route;
 }
 // Failover substitution: swap a route to the equal-caliber model on another
 // vendor, preserving effort and role. The bands table defines equivalence.
@@ -24,11 +35,27 @@ export function substitute(config, route, toVendor) {
     }
     return { ...route, vendor: toVendor, model: peer };
 }
-export function buildDispatch(config, route, prompt) {
-    return config.dispatch[route.vendor]
-        .replaceAll("{model}", route.model)
-        .replaceAll("{effort}", route.effort)
-        .replaceAll("{prompt}", `'${prompt.replaceAll("'", "'\\''")}'`);
+// The template is split on whitespace into argv (no shell); the prompt goes on
+// stdin, so a legacy {prompt} token is dropped. write:false forces a read-only
+// sandbox (codex) or plan mode (claude, unverified headless).
+export function buildArgv(config, route) {
+    const argv = config.dispatch[route.vendor]
+        .split(/\s+/)
+        .filter((part) => part.length > 0 && part !== "{prompt}")
+        .map((part) => part.replaceAll("{model}", route.model).replaceAll("{effort}", route.effort));
+    if (route.write === false) {
+        if (route.vendor === "codex") {
+            const at = argv.findIndex((part) => part === "--sandbox" || part === "-s");
+            if (at !== -1 && at + 1 < argv.length)
+                argv[at + 1] = "read-only";
+            else
+                argv.push("--sandbox", "read-only");
+        }
+        else {
+            argv.push("--permission-mode", "plan");
+        }
+    }
+    return argv;
 }
 // Parse + validate. The key invariant: every role's model must appear in some
 // band, or cross-vendor failover would dead-end at runtime. Catch it at load.
@@ -47,10 +74,15 @@ export function parseConfig(json) {
         if (typeof template !== "string" || template.length === 0) {
             throw new Error(`dispatch template for ${vendor} must be a non-empty string`);
         }
-        for (const placeholder of ["{model}", "{effort}", "{prompt}"]) {
+        for (const placeholder of ["{model}", "{effort}"]) {
             if (!template.includes(placeholder)) {
                 throw new Error(`dispatch template for ${vendor} is missing ${placeholder}`);
             }
+        }
+        // Templates run as argv without a shell: quoting or shell syntax would be
+        // passed through literally, so refuse it at load.
+        if (/['"`$|;&<>()\\]/.test(template)) {
+            throw new Error(`dispatch template for ${vendor} must be plain words (no quotes or shell syntax); the prompt goes on stdin`);
         }
     }
     for (const [role, tier] of Object.entries(cfg.roles)) {
@@ -65,6 +97,10 @@ export function parseConfig(json) {
         if (typeof tier.effort !== "string" || tier.effort.length === 0) {
             throw new Error(`role ${role} effort must be a non-empty string`);
         }
+        if (tier.write !== undefined && typeof tier.write !== "boolean")
+            throw new Error(`role ${role} write must be a boolean`);
+        if (tier.prefer !== undefined && tier.prefer !== "other")
+            throw new Error(`role ${role} prefer must be "other"`);
     }
     for (let i = 0; i < cfg.bands.length; i++) {
         const band = cfg.bands[i];
@@ -95,5 +131,20 @@ export function parseConfig(json) {
             throw new Error(`role ${role} model "${tier.model}" is in no band under vendor ${tier.vendor} — failover would dead-end`);
         }
     }
+    if (cfg.intercept !== undefined) {
+        if (!cfg.intercept || typeof cfg.intercept !== "object")
+            throw new Error("config.intercept must be an object");
+        for (const [type, role] of Object.entries(cfg.intercept)) {
+            if (!cfg.roles[role])
+                throw new Error(`intercept ${type} names unknown role ${role}`);
+        }
+    }
+    for (const key of ["holdPercent", "maxCodexJobs"]) {
+        const value = cfg[key];
+        if (value !== undefined && (typeof value !== "number" || !(value >= 0)))
+            throw new Error(`config.${key} must be a non-negative number`);
+    }
+    if (cfg.calibrated !== undefined && Number.isNaN(Date.parse(cfg.calibrated)))
+        throw new Error("config.calibrated must be an ISO date");
     return cfg;
 }

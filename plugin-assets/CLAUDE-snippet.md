@@ -1,17 +1,23 @@
 ## alloyd (ambient rule)
 
-Do lightweight coordination and planning inline. For a SUBSTANTIAL work unit
-(multi-file edits, whole features, long reviews), pick a lane:
+Delegate as you usually do; alloyd picks the vendor.
 
-- **Dispatch** through the alloyd `dispatch` MCP tool when your own usage
-  window is the constraint and the other vendor has headroom — dispatch is the
-  only boundary where load actually spreads. It fits work a self-contained
-  brief can fully specify (goal, files, constraints, acceptance criteria).
-- **Keep it on your side** — inline, or a subagent if your CLI has them —
-  when "good" is more than the acceptance criteria can state (design, taste,
-  ambiguous quality bars), or when the result would have to be read back into
-  context to be trusted. That is a legitimate choice, not a fallback; it just
-  doesn't spread meter load.
+- **Subagents (Claude Code):** alloyd sends `grunt` and `reviewer` calls to
+  Codex when Codex has more headroom. A grunt brief needs a
+  `Verify: <command>` line to be eligible; alloyd re-runs it and reports the
+  exit code. A reviewer's Verify line is run before the review and its output
+  handed over.
+- **Explicit dispatch:** the alloyd `dispatch` MCP tool sends a
+  self-contained brief (goal, files, constraints, acceptance criteria) to the
+  other vendor. A route that lands on your own vendor answers "keep this
+  in-session".
+- **Results:** a routed job ends with an `[alloyd] job …` notice naming a
+  report file. Read it, treat it as a lead, and check the diff and tests.
+- **Parallel work:** independent briefs may run at once; past alloyd's
+  Codex job cap the rest stay on your side. Parallel writers need separate
+  files or `isolation: "worktree"`.
+- **Before a handoff:** list running alloyd jobs (the `status` tool) and their
+  report paths in it.
 
-Never call `claude -p` or `codex exec` directly — the router picks
-vendor/model/effort from live usage.
+Never call `claude -p` or `codex exec` directly, and never dispatch to the
+vendor you are running on.

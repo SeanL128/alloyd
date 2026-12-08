@@ -1,14 +1,18 @@
-import { execFileSync } from "node:child_process";
-const PROBES = {
-    claude: ["claude", ["-p", "--model", "claude-haiku-5-5", "reply with only: ok"]],
-    codex: ["codex", ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "gpt-6-luna", "reply with only: ok"]],
-};
-export function probeVendor(vendor, exec = (cmd, args) => {
-    execFileSync(cmd, args, { timeout: 120_000, stdio: "ignore" });
-}) {
+import { execFile } from "node:child_process";
+// One tiny prompt on the vendor's cheapest model, so its CLI writes a fresh
+// rate-limit reading. Async: a blocking probe froze the MCP server's event loop.
+export function probeArgv(vendor, model) {
+    return vendor === "claude"
+        ? ["claude", ["-p", "--model", model, "reply with only: ok"]]
+        : ["codex", ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", model, "reply with only: ok"]];
+}
+export async function probeVendor(vendor, model, exec = (cmd, args) => new Promise((resolve, reject) => {
+    const child = execFile(cmd, args, { timeout: 120_000, env: { ...process.env, ALLOYD_DISPATCH: "1" } }, (error) => (error ? reject(error) : resolve()));
+    child.stdin?.end();
+})) {
     try {
-        const [cmd, args] = PROBES[vendor];
-        exec(cmd, args);
+        const [cmd, args] = probeArgv(vendor, model);
+        await exec(cmd, args);
         return true;
     }
     catch {

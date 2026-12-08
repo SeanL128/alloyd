@@ -14,7 +14,7 @@ function fmt(u, now) {
     return `${u.vendor}: ${meters} used`;
 }
 const now = Date.now() / 1000;
-const { claude, codex } = readUsage({ probe: !process.argv.includes("--no-probe") });
+const { claude, codex } = await readUsage({ probe: !process.argv.includes("--no-probe") });
 const verdict = chooseDriver(claude, codex);
 const json = process.argv.includes("--json");
 if (json) {

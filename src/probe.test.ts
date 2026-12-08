@@ -1,32 +1,24 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { probeVendor } from "./probe.ts";
+import { probeArgv, probeVendor } from "./probe.ts";
 
-test("probeVendor runs the pinned Claude probe with literal argv", () => {
-  let call: [string, string[]] | undefined;
-
-  assert.equal(probeVendor("claude", (cmd, args) => {
-    call = [cmd, args];
-  }), true);
-
-  assert.deepEqual(call, ["claude", ["-p", "--model", "claude-haiku-5-5", "reply with only: ok"]]);
+test("probeArgv pins the probe argv for each vendor with the given model", () => {
+  assert.deepEqual(probeArgv("claude", "claude-haiku-5-5"), ["claude", ["-p", "--model", "claude-haiku-5-5", "reply with only: ok"]]);
+  assert.deepEqual(probeArgv("codex", "gpt-6-luna"), ["codex", ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "gpt-6-luna", "reply with only: ok"]]);
 });
 
-test("probeVendor runs the pinned Codex probe with literal argv", () => {
+test("probeVendor runs the probe argv through the injected exec", async () => {
   let call: [string, string[]] | undefined;
-
-  assert.equal(probeVendor("codex", (cmd, args) => {
+  assert.equal(await probeVendor("codex", "gpt-6-luna", async (cmd, args) => {
     call = [cmd, args];
   }), true);
-
-  assert.deepEqual(call, ["codex", ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "gpt-6-luna", "reply with only: ok"]]);
+  assert.deepEqual(call, probeArgv("codex", "gpt-6-luna"));
 });
 
-test("probeVendor fails soft when an injected exec throws", () => {
-  const failingExec = () => {
+test("probeVendor fails soft when an injected exec rejects", async () => {
+  const failingExec = async (): Promise<void> => {
     throw new Error("probe failed");
   };
-
-  assert.equal(probeVendor("claude", failingExec), false);
-  assert.equal(probeVendor("codex", failingExec), false);
+  assert.equal(await probeVendor("claude", "claude-haiku-5-5", failingExec), false);
+  assert.equal(await probeVendor("codex", "gpt-6-luna", failingExec), false);
 });

@@ -1,0 +1,470 @@
+import { spawn, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildArgv, resolveRoute, settings, substitute } from "./config.js";
+import { activeJobs, alloydHome, createJob, isCancelled, isDelivered, listJobs, processStart, readJob, releaseSlot, removeWorktree, reserveSlot, updateJob, newJobId } from "./jobs.js";
+import { capOutput, executeDispatch, extractFileChanges, loadConfig, readUsageNow } from "./pipeline.js";
+import { buildGroundingPack } from "./grounding.js";
+import { verifyVendor } from "./preflight.js";
+import { known, maxUsed } from "./usage.js";
+// Interception of Claude's Agent tool calls (grunt / reviewer by default): the
+// hooks module asks `dispatch-cli agent` to launch; everything that can refuse
+// happens here, before the hook answers async_launched, and the detached child
+// (`dispatch-cli run-agent <id>`) never re-selects the route.
+const HOT_PERCENT = 80;
+const VERIFY_TIMEOUT_MS = 10 * 60 * 1000;
+const VERIFY_LINE = /^[ \t]*Verify:[ \t]*(.+)$/m;
+const JOB_ID = /^[0-9a-z]{6,12}-[0-9a-z]{1,12}$/;
+export function verifyLine(prompt) {
+    return VERIFY_LINE.exec(prompt)?.[1]?.trim() || undefined;
+}
+// Pure routing for an intercepted call. Writers (grunt) need a Verify line
+// (decision 2); read-only roles (reviewer) go without one, flagged. Codex must
+// be known and not hot; a writer also needs Codex to have more headroom than
+// Claude (decision 4), while prefer:"other" goes cross-vendor unless Codex is
+// hot (R2-5). Over the job cap the call stays on Claude (R2b-7a).
+export function decideIntercept(config, call, usage, runningCodexJobs) {
+    const { intercept, maxCodexJobs } = settings(config);
+    const role = intercept[call.subagentType];
+    if (!role)
+        return { stay: `${call.subagentType} is not in the intercept map` };
+    const tier = config.roles[role];
+    if (!tier)
+        return { stay: `intercept maps ${call.subagentType} to role ${role}, which the config does not define` };
+    const write = tier.write !== false;
+    const verify = verifyLine(call.prompt);
+    if (write && !verify)
+        return { stay: "no `Verify: <cmd>` line, so it stays on Claude" };
+    if (!known(usage.codex))
+        return { stay: "Codex usage unknown" };
+    const codexUsed = maxUsed(usage.codex);
+    if (codexUsed >= HOT_PERCENT)
+        return { stay: `Codex is hot (${Math.round(codexUsed)}%)` };
+    if (tier.prefer !== "other" && known(usage.claude) && maxUsed(usage.claude) <= codexUsed) {
+        return { stay: `Claude has as much headroom (claude ${Math.round(maxUsed(usage.claude))}% vs codex ${Math.round(codexUsed)}%)` };
+    }
+    if (runningCodexJobs >= maxCodexJobs)
+        return { stay: `${runningCodexJobs} Codex jobs already running (maxCodexJobs ${maxCodexJobs})` };
+    let route = resolveRoute(config, role);
+    try {
+        route = substitute(config, route, "codex");
+    }
+    catch (error) {
+        return { stay: error instanceof Error ? error.message : String(error) };
+    }
+    const claudeText = known(usage.claude) ? `claude ${Math.round(maxUsed(usage.claude))}%` : "claude unknown";
+    return { route, role, verify, write, reason: `${claudeText} vs codex ${Math.round(codexUsed)}%` };
+}
+function stripFrontmatter(text) {
+    const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
+    if (!match)
+        return { body: text.trim() };
+    const name = /^name:\s*(.+)$/m.exec(match[1] ?? "")?.[1]?.trim().replace(/^["']|["']$/g, "");
+    return { name, body: text.slice(match[0].length).trim() };
+}
+// The agent's definition body (its rules and report format) goes ahead of the
+// brief so Codex answers in the same shape the Claude agent would (R2b-2).
+// Order: user agents, then the project's.
+export function findAgentBody(subagentType, cwd, home = homedir()) {
+    for (const dir of [join(home, ".claude", "agents"), join(cwd, ".claude", "agents")]) {
+        let names;
+        try {
+            names = readdirSync(dir).filter((name) => name.endsWith(".md"));
+        }
+        catch {
+            continue;
+        }
+        for (const name of names) {
+            try {
+                const parsed = stripFrontmatter(readFileSync(join(dir, name), "utf8"));
+                if (parsed.name === subagentType || (!parsed.name && name === `${subagentType}.md`))
+                    return parsed.body;
+            }
+            catch {
+                // Unreadable definition: try the next.
+            }
+        }
+    }
+    return undefined;
+}
+function git(cwd, args, env) {
+    const result = spawnSync("git", args, { cwd, encoding: "utf8", env: env ? { ...process.env, ...env } : process.env, maxBuffer: 64 * 1024 * 1024 });
+    return { ok: result.status === 0, out: (result.stdout ?? "").trim() };
+}
+// A tree object of the working tree as it is now, built in a throwaway index
+// seeded from the real one (so unchanged files aren't rehashed); the real index
+// is never touched.
+// ponytail: gitignored paths are invisible to the snapshot (and so to the
+// fallback guard); a delegate that only edits ignored files looks like "no edits".
+export function snapshotTree(cwd) {
+    const top = git(cwd, ["rev-parse", "--show-toplevel"]);
+    if (!top.ok || !top.out)
+        return undefined;
+    const indexPath = git(top.out, ["rev-parse", "--git-path", "index"]);
+    const realIndex = indexPath.ok ? (isAbsolute(indexPath.out) ? indexPath.out : join(top.out, indexPath.out)) : "";
+    mkdirSync(join(alloydHome(), "tmp"), { recursive: true });
+    const tmpIndex = join(alloydHome(), "tmp", `index-${newJobId()}`);
+    try {
+        if (realIndex && existsSync(realIndex))
+            copyFileSync(realIndex, tmpIndex);
+        const env = { GIT_INDEX_FILE: tmpIndex };
+        if (!git(top.out, ["add", "-A"], env).ok)
+            return undefined;
+        const tree = git(top.out, ["write-tree"], env);
+        return tree.ok && tree.out ? tree.out : undefined;
+    }
+    finally {
+        rmSync(tmpIndex, { force: true });
+    }
+}
+function specPath(id) {
+    return join(alloydHome(), "jobs", `${id}.spec.json`);
+}
+const CLI_PATH = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./dispatch-cli.ts" : "./dispatch-cli.js", import.meta.url));
+export function launchAgentJob(call, opts = {}) {
+    let config;
+    try {
+        config = loadConfig();
+    }
+    catch (error) {
+        return { stay: `config error: ${error instanceof Error ? error.message : String(error)}` };
+    }
+    const usage = opts.usage ?? readUsageNow();
+    const running = activeJobs((record) => record.vendor === "codex").length;
+    const decision = decideIntercept(config, call, usage, running);
+    if ("stay" in decision)
+        return decision;
+    const preflight = verifyVendor("codex");
+    if (!preflight.ok)
+        return { stay: `codex unavailable: ${preflight.reason}` };
+    if (opts.dryRun) {
+        return { launched: { id: "(dry run)", logFile: "", reportFile: "", route: decision.route, reason: decision.reason } };
+    }
+    const id = call.id && JOB_ID.test(call.id) ? call.id : newJobId();
+    const { maxCodexJobs } = settings(config);
+    if (reserveSlot(id, maxCodexJobs) === undefined)
+        return { stay: `all ${maxCodexJobs} Codex job slots are taken` };
+    const logsDir = join(alloydHome(), "logs");
+    const reportsDir = join(alloydHome(), "reports");
+    const logFile = join(logsDir, `${id}.log`);
+    const reportFile = join(reportsDir, `${id}.md`);
+    let worktree;
+    // A refusal after the record exists: the call stays on Claude, so the record
+    // is marked delivered and no notice follows for it. A worktree made for it goes.
+    const refuse = (why) => {
+        if (worktree)
+            removeWorktree(worktree);
+        releaseSlot(id);
+        try {
+            updateJob(id, { status: "failed", endedAt: Date.now(), error: why, delivered: true });
+        }
+        catch {
+            // No record to mark.
+        }
+        return { stay: why };
+    };
+    try {
+        // The record comes right after the slot, holding this launcher's pid, so
+        // the snapshot and worktree below (which can take a while) never leave the
+        // slot looking abandoned to another launch.
+        try {
+            createJob({
+                id,
+                session: call.session,
+                source: "agent",
+                role: decision.role,
+                vendor: decision.route.vendor,
+                model: decision.route.model,
+                effort: decision.route.effort,
+                status: "starting",
+                startedAt: Date.now(),
+                pid: process.pid,
+                pidStart: processStart(process.pid),
+                cwd: call.cwd,
+                logFile,
+                reportFile,
+                subagentType: call.subagentType,
+                description: call.description,
+            });
+        }
+        catch (error) {
+            // Another job already has this id: touch none of its files.
+            if (error.code === "EEXIST")
+                return { stay: `job id ${id} is already taken` };
+            throw error;
+        }
+        let runCwd = call.cwd;
+        if (call.isolation === "worktree") {
+            const path = join(alloydHome(), "worktrees", id);
+            const branch = `alloyd/${id}`;
+            if (!git(call.cwd, ["worktree", "add", "-b", branch, path, "HEAD"]).ok)
+                return refuse("could not create the requested worktree");
+            runCwd = path;
+            worktree = { path, branch, repo: call.cwd };
+            updateJob(id, { worktree }); // recorded at once, so the sweep can find it whatever happens next
+        }
+        mkdirSync(logsDir, { recursive: true });
+        mkdirSync(reportsDir, { recursive: true });
+        writeFileSync(logFile, `alloyd job ${id}: ${call.subagentType} → ${decision.route.vendor}/${decision.route.model} (${decision.route.effort}). The report goes to ${reportFile}.\n`);
+        const spec = {
+            call,
+            route: decision.route,
+            role: decision.role,
+            verify: decision.verify,
+            write: decision.write,
+            snapshot: snapshotTree(runCwd),
+            runCwd,
+            body: findAgentBody(call.subagentType, call.cwd),
+        };
+        writeFileSync(specPath(id), JSON.stringify(spec, null, 2));
+        // Written before the runner exists, so no write of its can race this one.
+        updateJob(id, { cwd: runCwd, worktree, specFile: specPath(id), launchedAt: Date.now() });
+        // A cancel that came while this launcher worked (the hook gave up on it),
+        // checked after the write: start nothing. One that comes later finds the
+        // runner's check (after its own write) or its pid.
+        if (isCancelled(id)) {
+            if (worktree)
+                removeWorktree(worktree);
+            releaseSlot(id);
+            updateJob(id, { status: "cancelled", endedAt: Date.now(), error: "cancelled during launch" });
+            return { stay: "the launch was cancelled" };
+        }
+        (opts.spawnRunner ?? spawnRunner)(id);
+        return { launched: { id, logFile, reportFile, route: decision.route, reason: decision.reason, worktree } };
+    }
+    catch (error) {
+        return refuse(`launch failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+}
+// Its own process group and no inherited pipes, so it outlives the hooks
+// module that started this launcher (a module unload kills its children).
+function spawnRunner(id) {
+    const child = spawn(process.execPath, [CLI_PATH, "run-agent", id], { detached: true, stdio: "ignore", env: { ...process.env, ALLOYD_DISPATCH: "1" } });
+    child.on("error", () => {
+        // Spawn failure: the record stays "starting" and goes "lost" after the grace.
+    });
+    child.unref();
+    return child.pid;
+}
+function runVerify(command, cwd) {
+    const result = spawnSync("/bin/sh", ["-c", command], { cwd, encoding: "utf8", timeout: VERIFY_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
+    const output = `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? `\n[alloyd] ${result.error.message}` : ""}`;
+    return { exitCode: result.status, output };
+}
+function toRelative(cwd, path) {
+    return isAbsolute(path) ? relative(git(cwd, ["rev-parse", "--show-toplevel"]).out || cwd, path) : path;
+}
+export async function runAgentJob(id) {
+    const record = readJob(id);
+    if (!record?.specFile)
+        return;
+    const spec = JSON.parse(readFileSync(record.specFile, "utf8"));
+    const cancelled = () => isCancelled(id) || readJob(id)?.status === "cancelled";
+    // The slot goes before the terminal write: a launch can reclaim a slot only
+    // from a terminal record, so it can't land between this read-then-rm and
+    // take a slot this release then deletes.
+    let released = false;
+    const release = () => {
+        if (released)
+            return;
+        released = true;
+        releaseSlot(id);
+    };
+    // A cancel wins: its status write may have been overwritten by this
+    // runner's own, so the marker decides and the status is put back.
+    const finish = (patch) => {
+        release();
+        updateJob(id, cancelled() ? { status: "cancelled", endedAt: Date.now() } : { endedAt: Date.now(), ...patch });
+    };
+    // A cancel that landed while the record was "starting" had no pid to kill.
+    if (cancelled()) {
+        release();
+        return;
+    }
+    updateJob(id, { status: "running", pid: process.pid, pidStart: processStart(process.pid) });
+    // Checked after the write: a cancel that read the record before this pid
+    // landed left its marker, so stop here.
+    if (cancelled()) {
+        finish({});
+        return;
+    }
+    // A cancel kills this runner's group, but the vendor leads its own: take it
+    // down too, from the pid held in memory (the record may not have it yet).
+    let vendor;
+    process.on("SIGTERM", () => {
+        if (vendor) {
+            try {
+                process.kill(-vendor, "SIGTERM");
+            }
+            catch {
+                // Already gone.
+            }
+        }
+        process.exit(143);
+    });
+    const sections = [];
+    let preVerify;
+    let prompt = spec.body ? `${spec.body}\n\n---\n\n${spec.call.prompt}` : spec.call.prompt;
+    if (!spec.write) {
+        if (spec.verify) {
+            preVerify = runVerify(spec.verify, spec.runCwd);
+            prompt += `\n\n---\nTests were already run by alloyd; output below. Do not run commands that write.\n$ ${spec.verify}  (exit ${preVerify.exitCode})\n${capOutput(preVerify.output)}`;
+        }
+        else {
+            prompt += "\n\n---\nNo tests were run (the brief had no Verify line). Do not run commands that write.";
+        }
+    }
+    const pack = buildGroundingPack(spec.runCwd);
+    if (pack)
+        prompt += `\n\n${pack}`;
+    try {
+        const config = loadConfig();
+        const result = await executeDispatch({ route: spec.route, reason: "intercepted", command: "", argv: buildArgv(config, spec.route), prompt, cwd: spec.runCwd, warnings: [] }, {
+            jobId: id,
+            // The vendor leads its own process group, so cancel needs its pid too.
+            onSpawn: (vendorPid) => {
+                vendor = vendorPid;
+                try {
+                    updateJob(id, { vendorPid }); // the pid first, with no ps call in the way
+                }
+                catch {
+                    // A throw here would reject the exec while the vendor keeps running.
+                }
+                if (cancelled()) {
+                    try {
+                        process.kill(-vendorPid, "SIGTERM");
+                    }
+                    catch {
+                        // Already gone.
+                    }
+                    return;
+                }
+                try {
+                    updateJob(id, { vendorPidStart: processStart(vendorPid) });
+                }
+                catch {
+                    // Without a start time a cancel still trusts the pid.
+                }
+            },
+        });
+        const files = extractFileChanges(result.rawOutput ?? "").map((path) => toRelative(spec.runCwd, path));
+        let verify;
+        if (spec.write && spec.verify) {
+            const run = runVerify(spec.verify, spec.runCwd);
+            verify = { command: spec.verify, exitCode: run.exitCode };
+            sections.push(`## Verify (re-run by alloyd)\n$ ${spec.verify}  (exit ${run.exitCode})\n\n${capOutput(run.output)}`);
+        }
+        else if (preVerify && spec.verify) {
+            verify = { command: spec.verify, exitCode: preVerify.exitCode };
+            sections.push(`## Verify (run by alloyd before the review)\n$ ${spec.verify}  (exit ${preVerify.exitCode})\n\n${capOutput(preVerify.output)}`);
+        }
+        else {
+            verify = { command: "", exitCode: null, skipped: "no Verify line: no tests run" };
+        }
+        const now = snapshotTree(spec.runCwd);
+        const treeUnchanged = spec.snapshot !== undefined && now !== undefined && now === spec.snapshot;
+        let diffStat = "";
+        if (spec.snapshot && now && files.length > 0) {
+            diffStat = git(spec.runCwd, ["diff", "--stat", spec.snapshot, now, "--", ...files]).out;
+        }
+        else if (spec.snapshot && now && !treeUnchanged) {
+            diffStat = `${git(spec.runCwd, ["diff", "--stat", spec.snapshot, now]).out}\n(whole-tree diff: Codex reported no patched files, so this may include the driver's own edits)`;
+        }
+        if (diffStat)
+            sections.push(`## Files changed since launch\n${diffStat}`);
+        const deletions = /(\d+) deletions?\(-\)/.exec(diffStat)?.[1];
+        const fallbackOk = !result.ok && files.length === 0 && treeUnchanged;
+        const noFallback = result.ok || fallbackOk || files.length > 0
+            ? undefined
+            : spec.snapshot === undefined || now === undefined
+                ? "alloyd could not snapshot the working tree (is it a git repository?), so it could not show Codex left no edits"
+                : "the working tree changed since launch (Codex may have edited through the shell, or the session edited meanwhile)";
+        const verifyText = verify.skipped ? "no tests run" : `verify exit ${verify.exitCode}`;
+        const header = `[alloyd] ${spec.call.subagentType} ran on ${spec.route.vendor}/${spec.route.model} (${spec.route.effort}) · ${result.ok ? "completed" : `FAILED: ${result.error}`} · ${verifyText} · ${files.length} file(s) patched${deletions ? ` · ${deletions} deletions` : ""}${spec.write ? "" : " · read-only"}`;
+        const worktreeNote = record.worktree ? `\nWorktree: ${record.worktree.path} (branch ${record.worktree.branch})` : "";
+        const report = [
+            `${header}${worktreeNote}`,
+            `This is the delegate's report: treat it as a lead and check it. Full log: ${record.logFile}`,
+            `## Report from ${spec.route.vendor}\n${result.output ?? "(no final message)"}`,
+            ...sections,
+        ].join("\n\n");
+        writeFileSync(record.reportFile ?? join(alloydHome(), "reports", `${id}.md`), `${report}\n`);
+        // A cancel wins (finish skips the write); the report above still records what ran.
+        finish({ status: result.ok ? "done" : "failed", files, diffStat, verify, fallbackOk, noFallback, error: result.ok ? undefined : result.error });
+    }
+    catch (error) {
+        finish({ status: "failed", error: error instanceof Error ? error.message : String(error), fallbackOk: false, noFallback: "the runner hit an error before it could check for edits" });
+    }
+    finally {
+        release();
+    }
+}
+// ---- Delivery (read by the hooks module's watcher via `dispatch-cli jobs`) ----
+const TERMINAL = ["done", "failed", "cancelled", "lost"];
+// The fallback's hold check (R2b-1c): Claude is held when its reading is
+// unknown (none, or its window reset since) or any window is at holdPercent.
+// A carried reading counts: the usage writer writes only when a percent
+// changes, so an old timestamp inside an unreset window is still the reading.
+export function claudeHeld(claude, holdPercent) {
+    if (!known(claude))
+        return "the Claude meter has no current reading";
+    const hot = claude.windows.find((w) => w.usedPercent >= holdPercent);
+    if (!hot)
+        return undefined;
+    const reset = hot.resetsAt > 0 ? `, resets ${new Date(hot.resetsAt * 1000).toISOString()}` : "";
+    return `a Claude limit is at ${Math.round(hot.usedPercent)}% (hold ${holdPercent}%${reset})`;
+}
+// This session's agent jobs that finished and were not delivered yet, plus a
+// count of its jobs still running (the watcher polls only while that is > 0).
+// listJobs reconciles, so a dead runner surfaces as "lost" here.
+export function deliverableJobs(session, opts = {}) {
+    const mine = listJobs().filter((r) => r.source === "agent" && r.session === session);
+    const pending = mine.filter((r) => !TERMINAL.includes(r.status)).length;
+    const deliver = [];
+    let held = null; // computed once, on the first fallback
+    for (const r of mine) {
+        if (!TERMINAL.includes(r.status) || r.delivered || isDelivered(r.id))
+            continue;
+        const item = {
+            id: r.id,
+            subagentType: r.subagentType ?? r.role,
+            role: r.role,
+            vendor: r.vendor,
+            model: r.model,
+            effort: r.effort,
+            status: r.status,
+            verifyExit: r.verify?.exitCode,
+            verifySkipped: !r.verify || r.verify.skipped !== undefined,
+            fileCount: r.files?.length ?? 0,
+            reportFile: r.reportFile && existsSync(r.reportFile) ? r.reportFile : undefined,
+            logFile: r.logFile,
+            worktree: r.worktree ? { path: r.worktree.path, branch: r.worktree.branch } : undefined,
+            noFallback: r.noFallback,
+        };
+        if (r.status === "failed" && r.fallbackOk && r.specFile) {
+            try {
+                const spec = JSON.parse(readFileSync(r.specFile, "utf8"));
+                if (held === null) {
+                    const hold = opts.holdPercent ?? (() => {
+                        try {
+                            return settings(loadConfig()).holdPercent;
+                        }
+                        catch {
+                            return 95;
+                        }
+                    })();
+                    held = claudeHeld((opts.usage ?? readUsageNow()).claude, hold);
+                }
+                // A worktree job re-runs in its own worktree, keeping the isolation the call asked for.
+                item.fallback = { subagentType: spec.call.subagentType, prompt: spec.call.prompt, description: spec.call.description, cwd: r.worktree?.path, held };
+            }
+            catch {
+                // No readable spec: deliver the failure without a fallback.
+            }
+        }
+        deliver.push(item);
+    }
+    return { deliver, pending };
+}
