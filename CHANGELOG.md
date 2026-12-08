@@ -1,0 +1,28 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [0.2.0] - 2026-12-08
+
+### Added
+- Subagent interception in Claude Code: `grunt` and `reviewer` subagent calls go to Codex when Codex has more headroom, with the brief's `Verify:` command re-run by alloyd and a failed call with no edits re-run on Claude.
+- A Codex badge on routed subagent rows and a Codex meter row above the prompt.
+- Job records under `~/.claude/alloyd/jobs/`, shared by intercepted calls and MCP background dispatches, plus the `dispatch_cancel` MCP tool.
+- `grunt` default role, and the `intercept`, `holdPercent` and `maxCodexJobs` config keys; roles can set `write: false` and `prefer: "other"`.
+- `--cwd` for `alloyd dispatch`.
+- Warnings when a band's Codex model is missing or legacy, or the config's calibration date is over 90 days old.
+
+### Changed
+- The ambient rule now tells the model to delegate as usual instead of choosing between dispatching and keeping work in-session.
+- A route that lands on the driving CLI answers "keep this in-session" instead of spawning a copy of itself.
+- Dispatch output is capped at 6 KB, with the full log written to `~/.claude/alloyd/logs/`.
+
+## [0.1.3] - 2026-12-08
+
+### Added
+- A usage writer that refreshes Claude's usage in every session, desktop and web app included.
+
+### Changed
+- Default bands recalibrated to current models.

@@ -20,13 +20,17 @@ and live usage, builds the vendor command, and runs it in your real
 environment.
 
 ```sh
-alloyd dispatch <role> --brief <path.json> [--dry-run] [--no-probe]
+alloyd dispatch <role> --brief <path.json> [--cwd <dir>] [--dry-run] [--no-probe]
 ```
 
 The brief file is the entire prompt the dispatched model sees (dispatched work
 starts cold), so it must be self-contained: goal, files, constraints, and
-acceptance criteria. `--dry-run` prints the resolved route and command without
-executing it.
+acceptance criteria. `--cwd` runs the dispatched CLI in another directory.
+`--dry-run` prints the resolved route and command without executing it. A
+route that lands on the CLI you are driving from answers "keep this
+in-session" instead of spawning a copy of itself. Returned output is capped
+(6 KB, head and tail) and the full log is written to
+`~/.claude/alloyd/logs/<id>.log`.
 
 A grounding pack (a capped repo file map) is appended to every dispatch prompt
 so the cold subagent gets exact paths up front; set `ALLOYD_NO_GROUNDING=1` to
@@ -34,10 +38,33 @@ disable it. Dispatched CLIs run with JSON output (`--output-format json` /
 `--json` in the dispatch templates) and alloyd extracts the final message, so
 the result reads like a subagent's report rather than a raw terminal dump.
 
-Via the MCP tool, `dispatch` also accepts `background: true`: it returns a
-`job-N` id immediately and the work runs detached — poll it with the
-`dispatch_result` tool. Use this to fan out independent work units in parallel
-instead of blocking on each dispatch.
+Via the MCP tool, `dispatch` also accepts `background: true`: it returns a job
+id immediately and the work runs detached. Poll it with the `dispatch_result`
+tool, or stop it with `dispatch_cancel`, which kills its whole process group.
+Use this to fan out independent work units in parallel instead of blocking on
+each dispatch. The MCP `status` tool lists running and finished jobs.
+
+## Subagent interception (Claude Code)
+
+With the plugin installed, nothing changes in how you work: the model
+delegates to its usual subagents, and alloyd decides the vendor. A call to a
+subagent type listed in the config's `intercept` map (by default `grunt` and
+`reviewer`) goes to Codex when Codex has more headroom, and otherwise runs on
+Claude as usual with a note naming the reason. A `grunt` brief is eligible
+only when it carries a `Verify: <command>` line, which alloyd re-runs itself
+after Codex finishes.
+
+A routed call shows a Codex badge on its row, and a Codex meter row sits above
+the prompt. When the job finishes, a notice names the job, its route, the
+Verify exit code and the report path; read the report and treat it as a lead.
+A Codex failure that left no edits is re-run on Claude unless Claude usage is
+unknown or at `holdPercent`; a failure that left edits is reported with its
+diff and never re-run. Calls that ask for `isolation: "worktree"` run in their
+own git worktree.
+
+Job files live under `~/.claude/alloyd/` (`jobs/`, `reports/`, `logs/`,
+`worktrees/`). When the MCP server starts, it removes job records older than 24 hours, and removes
+a worktree only when it holds no edits.
 
 ## alloyd setup
 
@@ -87,5 +114,12 @@ of context entirely, which is lighter per session; if you use it, make sure
 
 Routing behavior lives in `config/default.json` (`roles`, `bands`,
 `dispatch`), is entirely user-editable, and can be pointed elsewhere with the
-`ALLOYD_CONFIG` environment variable. The bundled config-setup skill walks a
+`ALLOYD_CONFIG` environment variable (else `~/.claude/alloyd/active.json`,
+else the shipped default; `alloyd status` names which one is in use).
+
+Optional top-level keys: `intercept` (subagent type to role, default `grunt`
+and `reviewer`), `holdPercent` (default `95`), and `maxCodexJobs` (default
+`3`). A role may also set `write: false` to run read-only (Codex's read-only
+sandbox, Claude's plan mode) and `prefer: "other"` to always target the vendor
+you are not driving from. The bundled config-setup skill walks a
 model through personalizing it.
