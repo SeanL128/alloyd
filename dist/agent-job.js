@@ -236,11 +236,13 @@ export async function runAgentJob(id) {
         released = true;
         releaseSlot(id);
     };
-    // A cancel wins: its status write may have been overwritten by this
-    // runner's own, so the marker decides and the status is put back.
+    // A cancel wins inside writeJob (the marker decides the status); the work
+    // fields are kept, so a late cancel still reports the edits that landed.
+    // Already cancelled: the cancel's time and reason stay, only work is added.
     const finish = (patch) => {
         release();
-        updateJob(id, cancelled() ? { status: "cancelled", endedAt: Date.now() } : { endedAt: Date.now(), ...patch });
+        const { status: _status, endedAt: _endedAt, error: _error, ...work } = patch;
+        updateJob(id, cancelled() ? work : { endedAt: Date.now(), ...patch });
     };
     // A cancel that landed while the record was "starting" had no pid to kill.
     if (cancelled()) {
@@ -358,7 +360,7 @@ export async function runAgentJob(id) {
             ...sections,
         ].join("\n\n");
         writeFileSync(record.reportFile ?? join(alloydHome(), "reports", `${id}.md`), `${report}\n`);
-        // A cancel wins (finish skips the write); the report above still records what ran.
+        // A cancel wins (writeJob keeps the status cancelled); files and verify are still recorded.
         finish({ status: result.ok ? "done" : "failed", files, diffStat, verify, fallbackOk, noFallback, error: result.ok ? undefined : result.error });
     }
     catch (error) {
@@ -431,7 +433,11 @@ export function deliverableJobs(session, opts = {}) {
             worktree: r.worktree ? { path: r.worktree.path, branch: r.worktree.branch } : undefined,
             noFallback: r.noFallback,
         };
-        if (r.status === "failed" && r.fallbackOk && r.specFile) {
+        // Never re-run a job a cancel reached: a reader can catch "failed" in the
+        // instant before writeJob flips it, or the cancel arrived as it failed.
+        if (r.status === "failed" && r.fallbackOk && isCancelled(r.id))
+            item.noFallback = "a cancel arrived as it finished";
+        else if (r.status === "failed" && r.fallbackOk && r.specFile) {
             try {
                 const spec = JSON.parse(readFileSync(r.specFile, "utf8"));
                 if (held === null) {

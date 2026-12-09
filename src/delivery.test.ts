@@ -76,6 +76,17 @@ test("a dead running job surfaces as lost, without a fallback", () => {
   assert.equal(readJob("b1")?.status, "lost");
 });
 
+test("a failure with a cancel marker gets no fallback", () => {
+  const specFile = join(dir, "x1.spec.json");
+  writeFileSync(specFile, JSON.stringify({ call: { subagentType: "grunt", prompt: "Do it.", cwd: dir } }));
+  record("x1", { status: "failed", fallbackOk: true, specFile });
+  writeFileSync(join(jobsDir(), "x1.cancel"), ""); // the cancel's marker landed after the record was written
+  const { deliver } = deliverableJobs("s1", { usage: usage(10), holdPercent: 95 });
+  assert.equal(deliver.length, 1, "the failure is still delivered");
+  assert.equal(deliver[0]!.fallback, undefined);
+  assert.match(deliver[0]!.noFallback ?? "", /cancel/);
+});
+
 test("a fallback-eligible failure carries the original call and the hold verdict", () => {
   const specFile = join(dir, "c1.spec.json");
   writeFileSync(specFile, JSON.stringify({ call: { subagentType: "reviewer", prompt: "Review it.", description: "review", cwd: dir } }));
@@ -88,12 +99,12 @@ test("a fallback-eligible failure carries the original call and the hold verdict
   assert.match(hot.fallback?.held ?? "", /97%/);
 });
 
-test("claimDelivery: exactly one claim wins, and the record is marked", async () => {
+test("claimDelivery: exactly one claim wins, and the job is not delivered again", async () => {
   const { claimDelivery } = await import("./jobs.ts");
   record("d1", {});
   assert.equal(claimDelivery("d1"), true);
   assert.equal(claimDelivery("d1"), false);
-  assert.equal(readJob("d1")?.delivered, true);
+  assert.deepEqual(deliverableJobs("s1").deliver.map((d) => d.id), []); // the marker, not a record write, holds the claim
 });
 
 test("a worktree job's fallback re-runs in its worktree", () => {

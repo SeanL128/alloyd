@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.2] - 2026-12-08
+
+### Fixed
+- A cancelled job stays `cancelled`. A writer that read the record just before a cancel could save its stale copy over the cancel, and the job then read `running` or `lost`. Every record write now checks the cancel marker before and after it lands.
+- A job cancelled after its delegate finished keeps its files, diff stat and verify result. The cancelled notice shows them, and a hook cancel no longer suppresses the notice of a job that left edits or finished first.
+- A cancel kills the job's processes even when another writer already marked the record cancelled.
+- A background `dispatch` cancelled before its vendor or verify run started stops that run as soon as it spawns.
+- A failed job a cancel reached is never re-run on Claude.
+- A cancel keeps its own time and reason when the job finishes after it.
+- `dispatch_cancel` refuses a job id with path parts.
+
+### Changed
+- Claiming delivery no longer writes the job record; the `.delivered` marker alone records the claim.
+
 ## [0.3.1] - 2026-12-08
 
 ### Added

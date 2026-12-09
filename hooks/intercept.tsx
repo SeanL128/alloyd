@@ -134,7 +134,9 @@ function notice(it: Item): string {
           }`
         : it.status === 'lost'
           ? 'was lost: its runner exited without writing an outcome.'
-          : 'was cancelled.'
+          : `was cancelled.${
+              it.fileCount > 0 || !it.verifySkipped ? ` Before the cancel: ${verifyText(it)} · ${it.fileCount} file(s) patched.${it.fileCount > 0 ? ' Check those edits.' : ''}` : ''
+            }`
   const worktree = it.worktree ? ` Its work is in the worktree ${it.worktree.path} (branch ${it.worktree.branch}).` : ''
   const report = it.reportFile
     ? ` alloyd wrote a short plain-text report to ${it.reportFile}. Read that file: it is alloyd's report, not the subagent transcript the launch message said not to read. Treat it as a lead and check it.`

@@ -15,11 +15,23 @@ function recordPath(id) {
 export function newJobId() {
     return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
+// A cancel wins every write. A marker already there is written as cancelled in
+// one rename, so no reader sees the stale status. The marker is checked again
+// AFTER the write: if a cancel's "cancelled" landed between our read and our
+// rename, its marker is there by then, so the record is put back. Whatever the
+// order, the last write to land ends cancelled. Other fields (files, verify)
+// are kept. Returns what was written.
 export function writeJob(record) {
     mkdirSync(jobsDir(), { recursive: true });
     const tmp = `${recordPath(record.id)}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(record, null, 2));
-    renameSync(tmp, recordPath(record.id));
+    const put = (r) => {
+        writeFileSync(tmp, JSON.stringify(r, null, 2));
+        renameSync(tmp, recordPath(r.id));
+        return r;
+    };
+    const asCancelled = (r) => r.status === "cancelled" ? r : { ...r, status: "cancelled", endedAt: r.endedAt ?? Date.now(), error: r.error ?? "cancelled" };
+    const written = put(isCancelled(record.id) ? asCancelled(record) : record);
+    return written.status !== "cancelled" && isCancelled(record.id) ? put(asCancelled(record)) : written;
 }
 // Exclusive create: two launches racing for the last cap slot can't both win,
 // because each reserves its own file before counting.
@@ -45,19 +57,18 @@ export function updateJob(id, patch) {
     const record = readJob(id);
     if (!record)
         return undefined;
-    const next = { ...record, ...patch };
-    writeJob(next);
-    return next;
+    return writeJob({ ...record, ...patch });
 }
 // Exclusive create of <id>.delivered: exactly one caller wins, whichever
-// process it is in. The marker is the truth (isDelivered); the record's field
-// is a hint for status, and a concurrent record write can drop it.
+// process it is in. The marker is the truth (isDelivered). The claim does not
+// write the record: a stale copy could drop fields, and a cancel marker left on
+// a job that finished first would flip it to cancelled.
 export function isDelivered(id) {
     return existsSync(join(jobsDir(), `${id}.delivered`));
 }
 // A cancel leaves <id>.cancel before it touches the record, and every writer
-// that could start work checks for it AFTER its own write. A status write alone
-// can be overwritten by a writer that read the record just before it.
+// that could start work checks for it AFTER its own write. writeJob does the
+// same for the record, so a stale writer can't leave a cancelled job running.
 export function isCancelled(id) {
     return existsSync(join(jobsDir(), `${id}.cancel`));
 }
@@ -71,7 +82,6 @@ export function claimDelivery(id) {
             return false;
         throw error;
     }
-    updateJob(id, { delivered: true });
     return true;
 }
 // The start time ps reports for a pid, or undefined when there is no such
@@ -96,6 +106,7 @@ export function isAlive(pid, start) {
     return start === undefined || processStart(pid) === start;
 }
 const ACTIVE = ["starting", "running"];
+const FINISHED = ["done", "failed", "lost"]; // terminal, and not by a cancel
 const STARTING_GRACE_MS = 30_000;
 // A running record whose process is gone was killed or crashed before it could
 // write its outcome: report it as lost rather than letting it hold a cap slot.
@@ -120,9 +131,8 @@ export function settle(record, now) {
     if (!fresh)
         return record;
     const fixed = reconcile(fresh, now);
-    if (fixed !== fresh)
-        writeJob(fixed);
-    return fixed;
+    // What was written, not "lost": a marked record is saved as cancelled.
+    return fixed !== fresh ? writeJob(fixed) : fixed;
 }
 export function listJobs(now = Date.now()) {
     let names;
@@ -147,28 +157,34 @@ export function activeJobs(filter = () => true, now = Date.now()) {
 // The marker comes first, then the record is read: a pid written before the
 // marker is killed here, and a writer after it sees the marker and stops. With
 // no record yet (a launcher still working), the marker alone stops the launch.
+// A record already "cancelled" still has its pids killed: a writer that saw
+// the marker may have flipped it before this read, with its processes alive.
+// A job that finished first keeps the marker but stays as it is: nothing writes
+// a finished record again (claimDelivery writes only its own marker).
 export function cancelJob(id) {
+    if (!/^[\w-]+$/.test(id))
+        return undefined; // the id names a file: no path parts
     const before = readJob(id);
-    if (before && !ACTIVE.includes(before.status))
+    if (before && FINISHED.includes(before.status))
         return before;
     mkdirSync(jobsDir(), { recursive: true });
     writeFileSync(join(jobsDir(), `${id}.cancel`), "");
     const record = readJob(id);
     if (!record)
         return undefined;
-    if (ACTIVE.includes(record.status)) {
-        for (const [pid, start] of [[record.vendorPid, record.vendorPidStart], [record.pid, record.pidStart]]) {
-            if (!pid || !isAlive(pid, start))
-                continue; // gone, or the pid now belongs to another process
-            try {
-                process.kill(-pid, "SIGTERM");
-            }
-            catch {
-                // Already gone.
-            }
+    if (FINISHED.includes(record.status))
+        return record;
+    for (const [pid, start] of [[record.vendorPid, record.vendorPidStart], [record.pid, record.pidStart]]) {
+        if (!pid || !isAlive(pid, start))
+            continue; // gone, or the pid now belongs to another process
+        try {
+            process.kill(-pid, "SIGTERM");
+        }
+        catch {
+            // Already gone.
         }
     }
-    if (!ACTIVE.includes(record.status))
+    if (record.status === "cancelled")
         return record;
     return updateJob(id, { status: "cancelled", endedAt: Date.now(), error: record.error ?? "cancelled" });
 }

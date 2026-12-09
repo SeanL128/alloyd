@@ -69,14 +69,13 @@ else if (args[0] === "delivered") {
     console.log(JSON.stringify({ claimed: claimDelivery(args[1]) }));
 }
 else if (args[0] === "cancel") {
-    const { cancelJob, claimDelivery, readJob } = await import("./jobs.js");
+    const { cancelJob, claimDelivery } = await import("./jobs.js");
     if (!args[1])
         fail(USAGE);
-    const before = readJob(args[1]);
     const record = cancelJob(args[1]);
     // The call it belonged to is over: claim delivery so no notice follows,
-    // unless the job had already finished (its edits deserve their notice).
-    if (record && (!before || before.status === "starting" || before.status === "running"))
+    // unless the job finished first or left edits (they deserve their notice).
+    if (record?.status === "cancelled" && !record.files?.length)
         claimDelivery(args[1]);
     console.log(JSON.stringify({ status: record?.status ?? null }));
 }

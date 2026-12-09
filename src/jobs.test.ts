@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { activeJobs, cancelJob, claimDelivery, createJob, isAlive, isCancelled, isDelivered, jobsDir, listJobs, processStart, readJob, releaseSlot, reserveSlot, settle, sweepJobs, updateJob, type JobRecord } from "./jobs.ts";
+import { activeJobs, cancelJob, claimDelivery, createJob, isAlive, isCancelled, isDelivered, jobsDir, listJobs, processStart, readJob, releaseSlot, reserveSlot, settle, sweepJobs, updateJob, writeJob, type JobRecord } from "./jobs.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "alloyd-jobs-"));
 process.env.ALLOYD_HOME = dir;
@@ -194,13 +194,58 @@ test("a cancel with no record yet leaves a marker that stops the launch", () => 
   assert.equal(isCancelled("nothing-yet"), true);
 });
 
-test("a cancel overwritten by a stale writer is still seen through its marker", () => {
+test("a stale writer that lands after a cancel leaves the job cancelled", () => {
   createJob(record("over", { status: "starting" }));
   const stale = readJob("over")!;
   cancelJob("over");
-  updateJob("over", { ...stale, status: "running" }); // a runner that read before the cancel
-  assert.equal(readJob("over")?.status, "running");
+  writeJob({ ...stale, status: "running", vendorPidStart: "x" }); // a runner that read before the cancel
+  assert.deepEqual([readJob("over")?.status, readJob("over")?.vendorPidStart], ["cancelled", "x"]);
   assert.equal(isCancelled("over"), true);
+});
+
+test("with a cancel marker, any write ends cancelled and keeps its other fields", () => {
+  createJob(record("late", { status: "running" }));
+  writeFileSync(join(jobsDir(), "late.cancel"), ""); // the cancel's record write has not landed yet
+  updateJob("late", { status: "done", endedAt: 5, files: ["a.ts"], verify: { command: "t", exitCode: 0 } });
+  const after = readJob("late")!;
+  assert.deepEqual([after.status, after.endedAt, after.error, after.files, after.verify?.exitCode], ["cancelled", 5, "cancelled", ["a.ts"], 0]);
+  updateJob("late", { status: "running" }); // a blind status write (the MCP onSpawn shape)
+  assert.equal(readJob("late")?.status, "cancelled");
+});
+
+test("settle saves and returns cancelled, not lost, for a dead job with a cancel marker", () => {
+  createJob(record("gone", { pid: DEAD_PID }));
+  writeFileSync(join(jobsDir(), "gone.cancel"), ""); // the cancel's record write has not landed yet
+  assert.equal(settle(readJob("gone")!, Date.now()).status, "cancelled");
+  assert.equal(readJob("gone")?.status, "cancelled");
+});
+
+test("cancelJob kills the pids of a record a writer already flipped to cancelled", async () => {
+  const runner = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+  const exited = new Promise<string | null>((resolve) => runner.once("exit", (_code, signal) => resolve(signal)));
+  try {
+    createJob(record("flip", { pid: runner.pid }));
+    writeFileSync(join(jobsDir(), "flip.cancel"), "");
+    updateJob("flip", { vendorPidStart: "x" }); // the runner's write sees the marker and flips it
+    assert.equal(readJob("flip")?.status, "cancelled");
+    assert.equal(cancelJob("flip")?.status, "cancelled");
+    assert.equal(await exited, "SIGTERM"); // killed by the cancel, not by the finally
+  } finally {
+    runner.kill("SIGKILL");
+  }
+});
+
+test("a cancel that loses to completion leaves the record finished, and a delivery claim keeps it so", () => {
+  createJob(record("won", { status: "done", files: ["a.ts"] }));
+  writeFileSync(join(jobsDir(), "won.cancel"), ""); // the losing cancel's marker
+  assert.equal(cancelJob("won")?.status, "done");
+  assert.equal(claimDelivery("won"), true);
+  assert.deepEqual([readJob("won")?.status, readJob("won")?.files], ["done", ["a.ts"]]);
+});
+
+test("cancelJob refuses an id with path parts", () => {
+  assert.equal(cancelJob("../escape"), undefined);
+  assert.equal(existsSync(join(dir, "escape.cancel")), false);
 });
 
 test("a finished job is not cancelled and gets no marker", () => {

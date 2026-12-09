@@ -31094,8 +31094,14 @@ function newJobId() {
 function writeJob(record2) {
   mkdirSync(jobsDir(), { recursive: true });
   const tmp = `${recordPath(record2.id)}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(record2, null, 2));
-  renameSync(tmp, recordPath(record2.id));
+  const put = (r) => {
+    writeFileSync(tmp, JSON.stringify(r, null, 2));
+    renameSync(tmp, recordPath(r.id));
+    return r;
+  };
+  const asCancelled = (r) => r.status === "cancelled" ? r : { ...r, status: "cancelled", endedAt: r.endedAt ?? Date.now(), error: r.error ?? "cancelled" };
+  const written = put(isCancelled(record2.id) ? asCancelled(record2) : record2);
+  return written.status !== "cancelled" && isCancelled(record2.id) ? put(asCancelled(record2)) : written;
 }
 function createJob(record2) {
   mkdirSync(jobsDir(), { recursive: true });
@@ -31116,9 +31122,7 @@ function readJob(id) {
 function updateJob(id, patch) {
   const record2 = readJob(id);
   if (!record2) return void 0;
-  const next = { ...record2, ...patch };
-  writeJob(next);
-  return next;
+  return writeJob({ ...record2, ...patch });
 }
 function isCancelled(id) {
   return existsSync(join(jobsDir(), `${id}.cancel`));
@@ -31138,6 +31142,7 @@ function isAlive(pid, start) {
   return start === void 0 || processStart(pid) === start;
 }
 var ACTIVE = ["starting", "running"];
+var FINISHED = ["done", "failed", "lost"];
 var STARTING_GRACE_MS = 3e4;
 function reconcile(record2, now) {
   if (record2.status === "running" && !isAlive(record2.pid, record2.pidStart)) {
@@ -31153,8 +31158,7 @@ function settle(record2, now) {
   const fresh = readJob(record2.id);
   if (!fresh) return record2;
   const fixed = reconcile(fresh, now);
-  if (fixed !== fresh) writeJob(fixed);
-  return fixed;
+  return fixed !== fresh ? writeJob(fixed) : fixed;
 }
 function listJobs(now = Date.now()) {
   let names;
@@ -31172,22 +31176,22 @@ function listJobs(now = Date.now()) {
   return records.sort((a, b) => a.startedAt - b.startedAt);
 }
 function cancelJob(id) {
+  if (!/^[\w-]+$/.test(id)) return void 0;
   const before = readJob(id);
-  if (before && !ACTIVE.includes(before.status)) return before;
+  if (before && FINISHED.includes(before.status)) return before;
   mkdirSync(jobsDir(), { recursive: true });
   writeFileSync(join(jobsDir(), `${id}.cancel`), "");
   const record2 = readJob(id);
   if (!record2) return void 0;
-  if (ACTIVE.includes(record2.status)) {
-    for (const [pid, start] of [[record2.vendorPid, record2.vendorPidStart], [record2.pid, record2.pidStart]]) {
-      if (!pid || !isAlive(pid, start)) continue;
-      try {
-        process.kill(-pid, "SIGTERM");
-      } catch {
-      }
+  if (FINISHED.includes(record2.status)) return record2;
+  for (const [pid, start] of [[record2.vendorPid, record2.vendorPidStart], [record2.pid, record2.pidStart]]) {
+    if (!pid || !isAlive(pid, start)) continue;
+    try {
+      process.kill(-pid, "SIGTERM");
+    } catch {
     }
   }
-  if (!ACTIVE.includes(record2.status)) return record2;
+  if (record2.status === "cancelled") return record2;
   return updateJob(id, { status: "cancelled", endedAt: Date.now(), error: record2.error ?? "cancelled" });
 }
 function removeWorktree(worktree) {
@@ -32255,6 +32259,12 @@ server.registerTool(
           updateJob(id, { pid, pidStart: processStart(pid), status: "running" });
         } catch {
         }
+        if (isCancelled(id)) {
+          try {
+            process.kill(-pid, "SIGTERM");
+          } catch {
+          }
+        }
       };
       const cancelled = () => isCancelled(id) || readJob(id)?.status === "cancelled";
       void executeDispatch(prepared, { jobId: id, onSpawn, background: true, cancelled }).then((result) => {
@@ -32262,20 +32272,15 @@ server.registerTool(
         mine.delete(id);
         releaseSlot(id);
         try {
-          if (isCancelled(id) || readJob(id)?.status === "cancelled") return;
-          updateJob(id, {
-            status: result.ok ? "done" : "failed",
-            endedAt: Date.now(),
-            error: result.ok ? void 0 : result.error,
-            ...result.check ? { check: { header: result.check.header, details: result.check.details } } : {}
-          });
+          const check3 = result.check ? { check: { header: result.check.header, details: result.check.details } } : {};
+          updateJob(id, cancelled() ? check3 : { status: result.ok ? "done" : "failed", endedAt: Date.now(), error: result.ok ? void 0 : result.error, ...check3 });
         } catch {
         }
       }).catch((error51) => {
         mine.delete(id);
         try {
           releaseSlot(id);
-          if (!isCancelled(id)) updateJob(id, { status: "failed", endedAt: Date.now(), error: error51 instanceof Error ? error51.message : String(error51) });
+          if (!cancelled()) updateJob(id, { status: "failed", endedAt: Date.now(), error: error51 instanceof Error ? error51.message : String(error51) });
         } catch {
         }
       });

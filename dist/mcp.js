@@ -145,6 +145,16 @@ server.registerTool("dispatch", {
             catch {
                 // An unrecorded pid only costs cancel; the run goes on.
             }
+            // Checked after the write: a cancel that found no live pid (it landed
+            // before this spawn) left its marker, so this group is stopped here.
+            if (isCancelled(id)) {
+                try {
+                    process.kill(-pid, "SIGTERM");
+                }
+                catch {
+                    // Already gone.
+                }
+            }
         };
         const cancelled = () => isCancelled(id) || readJob(id)?.status === "cancelled";
         void executeDispatch(prepared, { jobId: id, onSpawn, background: true, cancelled }).then((result) => {
@@ -152,16 +162,11 @@ server.registerTool("dispatch", {
             mine.delete(id);
             releaseSlot(id); // before the terminal write: see runAgentJob
             try {
-                // Cancel wins; "lost" is overwritten (another process may have
-                // reconciled it in the gap after the child exited).
-                if (isCancelled(id) || readJob(id)?.status === "cancelled")
-                    return;
-                updateJob(id, {
-                    status: result.ok ? "done" : "failed",
-                    endedAt: Date.now(),
-                    error: result.ok ? undefined : result.error,
-                    ...(result.check ? { check: { header: result.check.header, details: result.check.details } } : {}),
-                });
+                // Cancel wins inside writeJob; "lost" is overwritten (another process
+                // may have reconciled it in the gap after the child exited). Already
+                // cancelled: the cancel's time and reason stay, only the check is added.
+                const check = result.check ? { check: { header: result.check.header, details: result.check.details } } : {};
+                updateJob(id, cancelled() ? check : { status: result.ok ? "done" : "failed", endedAt: Date.now(), error: result.ok ? undefined : result.error, ...check });
             }
             catch {
                 // A record write failure must not crash the server.
@@ -171,7 +176,7 @@ server.registerTool("dispatch", {
             mine.delete(id);
             try {
                 releaseSlot(id);
-                if (!isCancelled(id))
+                if (!cancelled())
                     updateJob(id, { status: "failed", endedAt: Date.now(), error: error instanceof Error ? error.message : String(error) });
             }
             catch {
