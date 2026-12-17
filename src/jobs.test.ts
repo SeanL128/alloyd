@@ -4,17 +4,30 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { activeJobs, cancelJob, claimDelivery, createJob, isAlive, isCancelled, isDelivered, jobsDir, listJobs, processStart, readJob, releaseSlot, reserveSlot, settle, sweepJobs, updateJob, writeJob, type JobRecord } from "./jobs.ts";
+import { UNCONFIRMED, activeJobs, cancelJob, claimDelivery, createJob, isAlive, isCancelled, isDelivered, jobsDir, listJobs, processStart, readJob, releaseSlot, reserveSlot, settle, sweepJobs, updateJob, writeJob, type JobRecord } from "./jobs.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "alloyd-jobs-"));
 process.env.ALLOYD_HOME = dir;
 after(() => rmSync(dir, { recursive: true, force: true }));
-beforeEach(() => {
+function beforeEachReset(): void {
   rmSync(join(dir, "jobs"), { recursive: true, force: true });
   rmSync(join(dir, "slots"), { recursive: true, force: true });
-});
+}
+beforeEach(beforeEachReset);
 
 const DEAD_PID = 2_000_000_000; // above any real pid: kill(pid, 0) fails with ESRCH
+
+// Watches a child for a short while: true if no signal ended it. isAlive right
+// after a TERM can still say true, so a kill is caught by the exit itself.
+function untouched(child: ReturnType<typeof spawn>, ms = 300): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(true), ms);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      resolve(false);
+    });
+  });
+}
 
 function record(id: string, patch: Partial<JobRecord> = {}): JobRecord {
   return { id, source: "agent", role: "grunt", vendor: "codex", model: "m", effort: "medium", status: "running", startedAt: Date.now(), cwd: dir, logFile: join(dir, `${id}.log`), ...patch };
@@ -280,4 +293,74 @@ test("concurrent reclaims of one slot grant it once (slot lock)", async () => {
     }));
   const results = await Promise.all(racers);
   assert.equal(results.filter((r) => r === "0").length, 1, results.join(","));
+});
+
+test("settle stops a live vendor whose runner is gone, and says so", async () => {
+  const vendor = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+  const exited = new Promise<string | null>((resolve) => vendor.once("exit", (_code, signal) => resolve(signal)));
+  try {
+    createJob(record("orphan", { pid: DEAD_PID, vendorPid: vendor.pid, vendorPidStart: processStart(vendor.pid!) }));
+    const settled = listJobs()[0];
+    assert.equal(settled?.status, "lost");
+    assert.match(String(settled?.error), /sent its vendor SIGTERM/);
+    assert.equal(await exited, "SIGTERM");
+  } finally {
+    vendor.kill("SIGKILL");
+  }
+});
+
+test("a lost runner leaves a vendor whose start time no longer matches, or was never confirmed, alone", async () => {
+  for (const vendorPidStart of ["Thu Jan  1 00:00:00 1970", UNCONFIRMED]) {
+    beforeEachReset();
+    const stranger = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+    try {
+      const watch = untouched(stranger);
+      createJob(record("orphan2", { pid: DEAD_PID, vendorPid: stranger.pid, vendorPidStart }));
+      assert.equal(listJobs()[0]?.status, "lost");
+      assert.match(String(readJob("orphan2")?.error), /without writing an outcome/);
+      assert.equal(cancelJob("orphan2")?.status, "lost");
+      assert.equal(await watch, true, `${vendorPidStart}: not signalled`);
+    } finally {
+      stranger.kill("SIGKILL");
+    }
+  }
+});
+
+test("when ps can't give a start time, the job stays running and nothing is signalled", async () => {
+  const live = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+  const path = process.env.PATH;
+  try {
+    const watch = untouched(live);
+    const bin = join(dir, "fakebin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "ps"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const start = processStart(live.pid!);
+    assert.ok(start, "the real ps confirms the pid first");
+    process.env.PATH = `${bin}:${path}`;
+    assert.equal(isAlive(live.pid, start), true, "unknown counts as alive for status");
+    createJob(record("blind", { pid: live.pid, pidStart: start }));
+    assert.equal(listJobs()[0]?.status, "running");
+    assert.equal(cancelJob("blind")?.status, "cancelled");
+    if (path === undefined) delete process.env.PATH;
+    else process.env.PATH = path;
+    assert.equal(await watch, true, "an unconfirmed pid is not signalled");
+  } finally {
+    if (path === undefined) delete process.env.PATH;
+    else process.env.PATH = path;
+    live.kill("SIGKILL");
+  }
+});
+
+test("cancel on a lost record stops its live vendor and leaves it lost, with no marker", async () => {
+  const vendor = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+  const exited = new Promise<string | null>((resolve) => vendor.once("exit", (_code, signal) => resolve(signal)));
+  try {
+    createJob(record("lost1", { status: "lost", pid: DEAD_PID, vendorPid: vendor.pid, vendorPidStart: processStart(vendor.pid!) }));
+    assert.equal(cancelJob("lost1")?.status, "lost");
+    assert.equal(await exited, "SIGTERM");
+    assert.equal(readJob("lost1")?.status, "lost");
+    assert.equal(isCancelled("lost1"), false);
+  } finally {
+    vendor.kill("SIGKILL");
+  }
 });

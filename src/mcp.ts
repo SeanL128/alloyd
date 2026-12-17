@@ -5,7 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { settings, type RouterConfig } from "./config.ts";
-import { alloydHome, cancelJob, createJob, isCancelled, listJobs, newJobId, processStart, readJob, releaseSlot, reserveSlot, sweepJobs, updateJob, type JobRecord } from "./jobs.ts";
+import { alloydHome, cancelJob, createJob, isCancelled, listJobs, newJobId, readJob, recordStart, releaseSlot, reserveSlot, sweepJobs, updateJob, type JobRecord } from "./jobs.ts";
 import {
   capOutput,
   configPath,
@@ -158,7 +158,7 @@ server.registerTool(
       mine.add(id);
       const onSpawn = (pid: number): void => {
         try {
-          updateJob(id, { pid, pidStart: processStart(pid), status: "running" });
+          updateJob(id, { pid, pidStart: recordStart(pid), status: "running" });
         } catch {
           // An unrecorded pid only costs cancel; the run goes on.
         }

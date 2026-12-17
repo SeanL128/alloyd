@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.3] - 2026-12-16
+
+### Fixed
+- A grunt or reviewer job whose runner dies (SIGKILL, crash) no longer leaves its vendor running unseen. The next read of the job list stops the vendor and marks the job `lost` with the reason. Before, the vendor ran on with no time limit while the job read `lost` and its cap slot was free.
+- Verify runs inside a grunt or reviewer job are on the job record, so a cancel or that cleanup reaches them too.
+- Cancelling a `lost` job stops any of its processes still alive. The job stays `lost`.
+- A pid whose start time `ps` can't report counts as alive, so the job is not marked `lost` by mistake, and alloyd never signals it.
+
+### Changed
+- README version badge is current again.
+
 ## [0.3.2] - 2026-12-08
 
 ### Fixed

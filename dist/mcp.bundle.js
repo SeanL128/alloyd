@@ -31127,19 +31127,39 @@ function updateJob(id, patch) {
 function isCancelled(id) {
   return existsSync(join(jobsDir(), `${id}.cancel`));
 }
+var UNCONFIRMED = "unconfirmed";
 function processStart(pid) {
-  const ps = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
-  const out = ps.status === 0 ? (ps.stdout ?? "").trim() : "";
+  const ps = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 2e3, killSignal: "SIGKILL", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
+  const out = ps.status === 0 && !ps.error ? (ps.stdout ?? "").trim() : "";
   return out || void 0;
 }
-function isAlive(pid, start) {
-  if (!pid) return false;
+function recordStart(pid) {
+  return processStart(pid) ?? UNCONFIRMED;
+}
+function liveness(pid, start) {
+  if (!pid) return "dead";
   try {
     process.kill(pid, 0);
   } catch (error51) {
-    if (error51.code !== "EPERM") return false;
+    if (error51.code !== "EPERM") return "dead";
   }
-  return start === void 0 || processStart(pid) === start;
+  if (start === void 0) return "alive";
+  if (start === UNCONFIRMED) return "unknown";
+  const now = processStart(pid);
+  if (now === void 0) return "unknown";
+  return now === start ? "alive" : "dead";
+}
+function isAlive(pid, start) {
+  return liveness(pid, start) !== "dead";
+}
+function stopGroup(pid, start) {
+  if (liveness(pid, start) !== "alive") return false;
+  try {
+    process.kill(-pid, "SIGTERM");
+    return true;
+  } catch {
+    return false;
+  }
 }
 var ACTIVE = ["starting", "running"];
 var FINISHED = ["done", "failed", "lost"];
@@ -31158,7 +31178,9 @@ function settle(record2, now) {
   const fresh = readJob(record2.id);
   if (!fresh) return record2;
   const fixed = reconcile(fresh, now);
-  return fixed !== fresh ? writeJob(fixed) : fixed;
+  if (fixed === fresh) return fixed;
+  const stopped = stopGroup(fresh.vendorPid, fresh.vendorPidStart);
+  return writeJob(stopped ? { ...fixed, error: fresh.error ?? "the runner exited; alloyd sent its vendor SIGTERM" } : fixed);
 }
 function listJobs(now = Date.now()) {
   let names;
@@ -31175,22 +31197,24 @@ function listJobs(now = Date.now()) {
   }
   return records.sort((a, b) => a.startedAt - b.startedAt);
 }
+function stopAll(record2) {
+  stopGroup(record2.vendorPid, record2.vendorPidStart);
+  stopGroup(record2.pid, record2.pidStart);
+}
 function cancelJob(id) {
   if (!/^[\w-]+$/.test(id)) return void 0;
+  const finished = (r) => {
+    if (r.status === "lost") stopAll(r);
+    return r;
+  };
   const before = readJob(id);
-  if (before && FINISHED.includes(before.status)) return before;
+  if (before && FINISHED.includes(before.status)) return finished(before);
   mkdirSync(jobsDir(), { recursive: true });
   writeFileSync(join(jobsDir(), `${id}.cancel`), "");
   const record2 = readJob(id);
   if (!record2) return void 0;
-  if (FINISHED.includes(record2.status)) return record2;
-  for (const [pid, start] of [[record2.vendorPid, record2.vendorPidStart], [record2.pid, record2.pidStart]]) {
-    if (!pid || !isAlive(pid, start)) continue;
-    try {
-      process.kill(-pid, "SIGTERM");
-    } catch {
-    }
-  }
+  if (FINISHED.includes(record2.status)) return finished(record2);
+  stopAll(record2);
   if (record2.status === "cancelled") return record2;
   return updateJob(id, { status: "cancelled", endedAt: Date.now(), error: record2.error ?? "cancelled" });
 }
@@ -32256,7 +32280,7 @@ server.registerTool(
       mine.add(id);
       const onSpawn = (pid) => {
         try {
-          updateJob(id, { pid, pidStart: processStart(pid), status: "running" });
+          updateJob(id, { pid, pidStart: recordStart(pid), status: "running" });
         } catch {
         }
         if (isCancelled(id)) {

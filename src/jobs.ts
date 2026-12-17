@@ -133,24 +133,64 @@ export function claimDelivery(id: string): boolean {
   return true;
 }
 
+// A child pid written before its start time: no record-based kill trusts it.
+export const UNCONFIRMED = "unconfirmed";
+
 // The start time ps reports for a pid, or undefined when there is no such
 // process. Stored next to each pid so a recycled pid is never taken for the job.
 export function processStart(pid: number): string | undefined {
-  // Fixed locale and zone: the writer and the checker may run in different environments.
-  const ps = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
-  const out = ps.status === 0 ? (ps.stdout ?? "").trim() : "";
+  // Fixed locale and zone: the writer and the checker may run in different
+  // environments. Bounded: a hung ps would block the event loop, and with it a
+  // verify run's time limit. A ps that is cut off answers "unknown".
+  // SIGKILL, because a ps that ignores TERM would run past the limit; a cut-off
+  // run sets ps.error even when it printed and exited 0.
+  const ps = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 2000, killSignal: "SIGKILL", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
+  const out = ps.status === 0 && !ps.error ? (ps.stdout ?? "").trim() : "";
   return out || undefined;
 }
 
-export function isAlive(pid: number | undefined, start?: string): boolean {
-  if (!pid) return false;
+// The start time to store beside a new pid. A failed lookup stores UNCONFIRMED,
+// never nothing: a missing start time is trusted as a pre-0.2 record.
+export function recordStart(pid: number): string {
+  return processStart(pid) ?? UNCONFIRMED;
+}
+
+// "unknown": kill(pid, 0) found the pid but ps gave no start time to check it
+// against (ps failed, or the pid died in between). ps exits 1 for both, so the
+// two can't be told apart.
+type Liveness = "alive" | "dead" | "unknown";
+function liveness(pid: number | undefined, start?: string): Liveness {
+  if (!pid) return "dead";
   try {
     process.kill(pid, 0);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EPERM") return false;
+    if ((error as NodeJS.ErrnoException).code !== "EPERM") return "dead";
   }
   // Records written before start times were stored have none: trust the pid.
-  return start === undefined || processStart(pid) === start;
+  // A pid written as UNCONFIRMED is new and not yet checked: never trust it.
+  if (start === undefined) return "alive";
+  if (start === UNCONFIRMED) return "unknown";
+  const now = processStart(pid);
+  if (now === undefined) return "unknown";
+  return now === start ? "alive" : "dead";
+}
+
+// For status: an unknown pid counts as alive, so a ps hiccup never marks a
+// running job lost. A later read settles it.
+export function isAlive(pid: number | undefined, start?: string): boolean {
+  return liveness(pid, start) !== "dead";
+}
+
+// For signals: only a confirmed pid is killed, so a recycled pid is never
+// signalled, even when ps can't answer. Returns whether a signal was sent.
+function stopGroup(pid: number | undefined, start?: string): boolean {
+  if (liveness(pid, start) !== "alive") return false;
+  try {
+    process.kill(-pid!, "SIGTERM");
+    return true;
+  } catch {
+    return false; // already gone
+  }
 }
 
 const ACTIVE: JobStatus[] = ["starting", "running"];
@@ -179,8 +219,12 @@ export function settle(record: JobRecord, now: number): JobRecord {
   const fresh = readJob(record.id);
   if (!fresh) return record;
   const fixed = reconcile(fresh, now);
+  if (fixed === fresh) return fixed;
+  // A dead runner leaves its vendor running with no time limit and nobody to
+  // collect its output: stop it, so it stops burning the meter.
+  const stopped = stopGroup(fresh.vendorPid, fresh.vendorPidStart);
   // What was written, not "lost": a marked record is saved as cancelled.
-  return fixed !== fresh ? writeJob(fixed) : fixed;
+  return writeJob(stopped ? { ...fixed, error: fresh.error ?? "the runner exited; alloyd sent its vendor SIGTERM" } : fixed);
 }
 
 export function listJobs(now = Date.now()): JobRecord[] {
@@ -203,6 +247,11 @@ export function activeJobs(filter: (record: JobRecord) => boolean = () => true, 
   return listJobs(now).filter((record) => ACTIVE.includes(record.status) && filter(record));
 }
 
+function stopAll(record: JobRecord): void {
+  stopGroup(record.vendorPid, record.vendorPidStart);
+  stopGroup(record.pid, record.pidStart);
+}
+
 // The marker comes first, then the record is read: a pid written before the
 // marker is killed here, and a writer after it sees the marker and stops. With
 // no record yet (a launcher still working), the marker alone stops the launch.
@@ -212,21 +261,21 @@ export function activeJobs(filter: (record: JobRecord) => boolean = () => true, 
 // a finished record again (claimDelivery writes only its own marker).
 export function cancelJob(id: string): JobRecord | undefined {
   if (!/^[\w-]+$/.test(id)) return undefined; // the id names a file: no path parts
+  // A lost job is finished, but its vendor may outlive the runner (a record
+  // lost before 0.3.3, or one whose vendor ps couldn't confirm): stop what is
+  // still confirmed alive, and leave the record lost with no marker.
+  const finished = (r: JobRecord): JobRecord => {
+    if (r.status === "lost") stopAll(r);
+    return r;
+  };
   const before = readJob(id);
-  if (before && FINISHED.includes(before.status)) return before;
+  if (before && FINISHED.includes(before.status)) return finished(before);
   mkdirSync(jobsDir(), { recursive: true });
   writeFileSync(join(jobsDir(), `${id}.cancel`), "");
   const record = readJob(id);
   if (!record) return undefined;
-  if (FINISHED.includes(record.status)) return record;
-  for (const [pid, start] of [[record.vendorPid, record.vendorPidStart], [record.pid, record.pidStart]] as const) {
-    if (!pid || !isAlive(pid, start)) continue; // gone, or the pid now belongs to another process
-    try {
-      process.kill(-pid, "SIGTERM");
-    } catch {
-      // Already gone.
-    }
-  }
+  if (FINISHED.includes(record.status)) return finished(record);
+  stopAll(record);
   if (record.status === "cancelled") return record;
   return updateJob(id, { status: "cancelled", endedAt: Date.now(), error: record.error ?? "cancelled" });
 }

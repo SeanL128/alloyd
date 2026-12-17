@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildArgv, resolveRoute, settings, substitute } from "./config.js";
-import { activeJobs, alloydHome, createJob, isCancelled, isDelivered, listJobs, processStart, readJob, releaseSlot, removeWorktree, reserveSlot, updateJob, newJobId } from "./jobs.js";
+import { activeJobs, alloydHome, createJob, isCancelled, isDelivered, listJobs, readJob, releaseSlot, removeWorktree, reserveSlot, updateJob, newJobId, recordStart, UNCONFIRMED } from "./jobs.js";
 import { capOutput, countShellCommands, executeDispatch, exitText, extractFileChanges, git, loadConfig, readUsageNow, runVerify, snapshotTree } from "./pipeline.js";
 import { buildGroundingPack } from "./grounding.js";
 import { verifyVendor } from "./preflight.js";
@@ -150,7 +150,7 @@ export function launchAgentJob(call, opts = {}) {
                 status: "starting",
                 startedAt: Date.now(),
                 pid: process.pid,
-                pidStart: processStart(process.pid),
+                pidStart: recordStart(process.pid),
                 cwd: call.cwd,
                 logFile,
                 reportFile,
@@ -249,7 +249,7 @@ export async function runAgentJob(id) {
         release();
         return;
     }
-    updateJob(id, { status: "running", pid: process.pid, pidStart: processStart(process.pid) });
+    updateJob(id, { status: "running", pid: process.pid, pidStart: recordStart(process.pid) });
     // Checked after the write: a cancel that read the record before this pid
     // landed left its marker, so stop here.
     if (cancelled()) {
@@ -270,12 +270,50 @@ export async function runAgentJob(id) {
         }
         process.exit(143);
     });
+    // The vendor and each verify run lead their own process group, so the record
+    // holds the current one: a cancel, or a reader that finds this runner dead,
+    // stops it from there.
+    const trackChild = (pid) => {
+        vendor = pid;
+        try {
+            // The pid first, with no ps call in the way. Until its start time lands
+            // it is unconfirmed: no record-based kill trusts it (this runner still
+            // stops it from memory on a cancel).
+            updateJob(id, { vendorPid: pid, vendorPidStart: UNCONFIRMED });
+        }
+        catch {
+            // A throw here would reject the exec while the child keeps running.
+        }
+        const stopIfCancelled = () => {
+            if (!cancelled())
+                return false;
+            try {
+                process.kill(-pid, "SIGTERM");
+            }
+            catch {
+                // Already gone.
+            }
+            return true;
+        };
+        if (stopIfCancelled())
+            return;
+        try {
+            // The pid again: if the first write failed, the start time must not land
+            // beside the previous child's pid.
+            updateJob(id, { vendorPid: pid, vendorPidStart: recordStart(pid) });
+        }
+        catch {
+            // The record keeps the pid unconfirmed; this runner still stops it from memory.
+        }
+        // A cancel during the ps lookup saw an unconfirmed pid and skipped it.
+        stopIfCancelled();
+    };
     const sections = [];
     let preVerify;
     let prompt = spec.body ? `${spec.body}\n\n---\n\n${spec.call.prompt}` : spec.call.prompt;
     if (!spec.write) {
         if (spec.verify) {
-            preVerify = await runVerify(spec.verify, spec.runCwd, { onSpawn: (pid) => (vendor = pid) });
+            preVerify = await runVerify(spec.verify, spec.runCwd, { onSpawn: trackChild });
             prompt += `\n\n---\nTests were already run by alloyd; output below. Do not run commands that write.\n$ ${spec.verify}  (${exitText(preVerify.exitCode)})\n${capOutput(preVerify.output)}`;
         }
         else {
@@ -289,37 +327,13 @@ export async function runAgentJob(id) {
         const config = loadConfig();
         const result = await executeDispatch({ route: spec.route, reason: "intercepted", command: "", argv: buildArgv(config, spec.route), prompt, cwd: spec.runCwd, warnings: [] }, {
             jobId: id,
-            // The vendor leads its own process group, so cancel needs its pid too.
-            onSpawn: (vendorPid) => {
-                vendor = vendorPid;
-                try {
-                    updateJob(id, { vendorPid }); // the pid first, with no ps call in the way
-                }
-                catch {
-                    // A throw here would reject the exec while the vendor keeps running.
-                }
-                if (cancelled()) {
-                    try {
-                        process.kill(-vendorPid, "SIGTERM");
-                    }
-                    catch {
-                        // Already gone.
-                    }
-                    return;
-                }
-                try {
-                    updateJob(id, { vendorPidStart: processStart(vendorPid) });
-                }
-                catch {
-                    // Without a start time a cancel still trusts the pid.
-                }
-            },
+            onSpawn: trackChild,
         });
         const files = extractFileChanges(result.rawOutput ?? "").map((path) => toRelative(spec.runCwd, path));
         const commands = countShellCommands(result.rawOutput ?? "");
         let verify;
         if (spec.write && spec.verify) {
-            const run = await runVerify(spec.verify, spec.runCwd, { onSpawn: (pid) => (vendor = pid) });
+            const run = await runVerify(spec.verify, spec.runCwd, { onSpawn: trackChild });
             verify = { command: spec.verify, exitCode: run.exitCode };
             sections.push(`## Verify (re-run by alloyd)\n$ ${spec.verify}  (exit ${run.exitCode})\n\n${capOutput(run.output)}`);
         }
