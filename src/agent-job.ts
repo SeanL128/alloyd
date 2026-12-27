@@ -369,7 +369,10 @@ export async function runAgentJob(id: string): Promise<void> {
     if (diffStat) sections.push(`## Files changed since launch\n${diffStat}`);
     const deletions = /(\d+) deletions?\(-\)/.exec(diffStat)?.[1];
 
-    const fallbackOk = !result.ok && files.length === 0 && commands === 0 && treeUnchanged;
+    // write:false forced a read-only sandbox (buildArgv), so its shell commands
+    // edited nothing; a writer has to show that.
+    const readOnly = spec.route.write === false;
+    const fallbackOk = !result.ok && files.length === 0 && (readOnly || (commands === 0 && treeUnchanged));
     const noFallback =
       result.ok || fallbackOk || files.length > 0
         ? undefined

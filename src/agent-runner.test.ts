@@ -20,8 +20,13 @@ let input = "";
 process.stdin.on("data", (d) => (input += d)).on("end", () => {
   if (process.argv[2] === "slow") setTimeout(() => {}, 30_000);
   else if (process.argv[2] === "fail") process.exit(3);
+  else if (process.argv[2] === "patch-fail") {
+    console.log(JSON.stringify({ type: "item.completed", item: { type: "file_change", changes: [{ path: "a.txt" }] } }));
+    process.exit(3);
+  }
   else if (process.argv[2] === "shell-fail") {
     console.log(JSON.stringify({ type: "item.completed", item: { type: "command_execution", command: "sed -i x /tmp/elsewhere.js" } }));
+    console.log(JSON.stringify({ type: "turn.failed", error: { message: "flagged for risk" } }));
     process.exit(3);
   }
   else console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "fake report: " + input.length } }));
@@ -42,14 +47,14 @@ const { cancelJob, createJob, isAlive, listJobs, readJob, reserveSlot } = await 
 
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-function setup(id: string, model: string, session?: string, cwd = work, verify?: string): void {
+function setup(id: string, model: string, session?: string, cwd = work, verify?: string, write = true): void {
   mkdirSync(join(home, "jobs"), { recursive: true });
   const specFile = join(home, "jobs", `${id}.spec.json`);
   writeFileSync(specFile, JSON.stringify({
     call: { subagentType: "grunt", prompt: "do the thing", cwd },
-    route: { role: "grunt", vendor: "codex", model, effort: "medium" },
+    route: { role: "grunt", vendor: "codex", model, effort: "medium", write },
     role: "grunt",
-    write: true,
+    write,
     runCwd: cwd,
     snapshot: snapshotTree(cwd),
     verify,
@@ -142,6 +147,26 @@ test("a failure after shell commands is not re-run on Claude, and the report cou
   assert.match(String(record?.noFallback), /ran 1 shell command/);
   assert.match(readFileSync(record!.reportFile!, "utf8"), /0 file\(s\) patched · 1 shell command\(s\)/);
   assert.equal(deliverableJobs("s-sh", { holdPercent: 95 }).deliver[0]?.fallback, undefined);
+});
+
+test("a read-only failure falls back to Claude whatever it ran, and the report names the vendor's error", async () => {
+  const id = `${Date.now().toString(36)}-ro`;
+  setup(id, "shell-fail", "s-ro", work, undefined, false);
+  await runAgentJob(id);
+  const record = readJob(id);
+  assert.equal(record?.status, "failed");
+  assert.equal(record?.fallbackOk, true, String(record?.noFallback));
+  assert.match(String(record?.error), /exited with code 3: flagged for risk/);
+  assert.match(readFileSync(record!.reportFile!, "utf8"), /FAILED: dispatch command exited with code 3: flagged for risk/);
+  assert.equal(deliverableJobs("s-ro", { holdPercent: 95 }).deliver[0]?.fallback?.subagentType, "grunt");
+});
+
+test("a read-only failure that reports a patched file is not re-run", async () => {
+  const id = `${Date.now().toString(36)}-rp`;
+  setup(id, "patch-fail", "s-rp", work, undefined, false);
+  await runAgentJob(id);
+  assert.equal(readJob(id)?.fallbackOk, false);
+  assert.equal(deliverableJobs("s-rp", { holdPercent: 95 }).deliver[0]?.fallback, undefined);
 });
 
 test("a verify shell is on the record, and a read stops it once its runner is SIGKILLed", async () => {

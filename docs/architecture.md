@@ -163,12 +163,13 @@ are the same job records the interception uses, so `status` lists both.
 - **Staleness rule:** an old reading still counts until its tightest window
   resets (usage only rises within a window, so it is a lower bound), flagged
   `carried`; the writers write only on change, so a quiet session leaves an old
-  timestamp on a current reading. A reading whose window has reset is unknown.
-  **Codex unknown → probe** (a no-op `codex exec` on the cheap band, async,
-  rewrites its rollout log), then re-read; the probe is skipped while the cached
-  reading is below 80% and its reset has not passed. The interception watcher
-  also probes every 10 min while Codex has no reading. **Claude unknown → static
-  policy.** A failed probe means usage is unknown and the router uses static
+  timestamp on a current reading. A Codex window past its reset reads as 0%
+  until Codex runs again; Codex use on another machine is not seen, and a run
+  that hits the limit fails and falls back. A Claude reading whose window has
+  reset is unknown. **Codex unknown (no reading at all) → probe** (a no-op
+  `codex exec` on the cheap band, async, rewrites its rollout log), then re-read.
+  The interception watcher also probes every 10 min while Codex has no reading.
+  **Claude unknown → static policy.** A failed probe means usage is unknown and the router uses static
   policy.
 
 The router is **symmetric from day one**: either CLI can drive; a Codex-driven

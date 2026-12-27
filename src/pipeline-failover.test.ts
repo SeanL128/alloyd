@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -112,4 +112,24 @@ test("a TTL-stale file reading is carried while its window has not reset", () =>
   const { claude } = readUsageNow();
   assert.equal(claude.stale, false);
   assert.equal(claude.carried, true);
+});
+
+test("the newest Codex reading wins over the newest file, and an expired one reads 0%", () => {
+  writeUsage(30, 100); // the current reading, in rollout-x
+  const older = join(dir, "sessions", "2026", "07", "15", "rollout-older.jsonl");
+  const now = Date.now();
+  writeFileSync(older, `${JSON.stringify({
+    timestamp: new Date(now - 7_200_000).toISOString(),
+    payload: { rate_limits: { primary: { used_percent: 90, resets_at: new Date(now - 60_000).toISOString() } } },
+  })}\n`);
+  utimesSync(older, now / 1000 + 60, now / 1000 + 60);
+  try {
+    assert.equal(readUsageNow().codex.windows[0]?.usedPercent, 100);
+    rmSync(rolloutFile);
+    const { codex } = readUsageNow();
+    assert.equal(codex.windows[0]?.usedPercent, 0);
+    assert.equal(codex.stale, false);
+  } finally {
+    rmSync(older);
+  }
 });

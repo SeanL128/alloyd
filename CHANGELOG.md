@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.4] - 2026-12-27
+
+### Fixed
+- Open sessions no longer each run a Codex usage probe at every 5-hour reset. A Codex window past its reset now reads as 0%, so alloyd probes only when Codex has no reading at all. Before, idle sessions fired probes in bursts, and each one started the next 5-hour window.
+- A failed reviewer job is re-run on Claude even when Codex had run shell commands. The read-only sandbox already rules out edits. Grunt jobs keep the stricter check.
+- A failed Codex run reports Codex's own error message, not only its exit code.
+
 ## [0.3.3] - 2026-12-16
 
 ### Fixed

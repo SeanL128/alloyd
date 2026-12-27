@@ -31704,6 +31704,11 @@ function carryForward(usage, now) {
   if (resets.length === 0 || now >= Math.min(...resets)) return usage;
   return { ...usage, stale: false, carried: true };
 }
+function rollResets(usage, now) {
+  const past = (w) => w.resetsAt > 0 && now >= w.resetsAt;
+  if (!usage.windows.some(past) || usage.windows.some((w) => !(w.resetsAt > 0))) return usage;
+  return { ...usage, windows: usage.windows.map((w) => past(w) ? { usedPercent: 0, resetsAt: 0 } : w), stale: false, carried: true };
+}
 function readClaude(now) {
   try {
     const usage = parseClaudeUsage(readFileSync3(CLAUDE_FILE, "utf8"));
@@ -31714,7 +31719,7 @@ function readClaude(now) {
   }
 }
 function recentCodexRollouts() {
-  return globSync(CODEX_GLOB).map((path) => ({ path, mtime: statSync3(path).mtimeMs })).sort((a, b) => b.mtime - a.mtime).slice(0, 3).map(({ path }) => path);
+  return globSync(CODEX_GLOB).map((path) => ({ path, mtime: statSync3(path).mtimeMs })).sort((a, b) => b.mtime - a.mtime).slice(0, 20).map(({ path }) => path);
 }
 function readCodexRollout(path) {
   const fd = openSync2(path, "r");
@@ -31732,20 +31737,23 @@ function readCodexRollout(path) {
   }
 }
 function readCodex(now) {
+  return carryForward(rollResets(readCodexRollouts(now), now), now);
+}
+function readCodexRollouts(now) {
   try {
+    let usage = unknown2("codex");
     for (const path of recentCodexRollouts()) {
-      const usage = parseCodexUsage(readCodexRollout(path));
-      if (usage.windows.length === 0) continue;
-      if (isStale(usage.freshnessTs, now, TTL_SECONDS)) usage.stale = true;
-      return usage;
+      const reading = parseCodexUsage(readCodexRollout(path));
+      if (reading.windows.length > 0 && (usage.windows.length === 0 || reading.freshnessTs > usage.freshnessTs)) usage = reading;
     }
-    return unknown2("codex");
+    if (usage.windows.length > 0 && isStale(usage.freshnessTs, now, TTL_SECONDS)) usage.stale = true;
+    return usage;
   } catch {
     return unknown2("codex");
   }
 }
 function readUsageNow(now = Date.now() / 1e3) {
-  return { claude: carryForward(readClaude(now), now), codex: carryForward(readCodex(now), now) };
+  return { claude: carryForward(readClaude(now), now), codex: readCodex(now) };
 }
 async function readUsage(opts) {
   const now = Date.now() / 1e3;
@@ -31753,7 +31761,7 @@ async function readUsage(opts) {
   if (opts.probe && usage.codex.stale && verifyVendor("codex").ok) {
     const model = cheapModel(opts.config, "codex") ?? "gpt-6-luna";
     console.error(`probing codex with ${model} (no usable reading)\u2026`);
-    if (await probeVendor("codex", model)) usage.codex = carryForward(readCodex(Date.now() / 1e3), now);
+    if (await probeVendor("codex", model)) usage.codex = readCodex(Date.now() / 1e3);
   }
   return usage;
 }
@@ -31880,6 +31888,17 @@ function extractFinalMessage(vendor, text2) {
     }
   }
   return finalMessage ?? text2;
+}
+function extractVendorError(vendor, text2) {
+  if (vendor !== "codex") return void 0;
+  let failed;
+  let error51;
+  for (const event of codexEvents(text2)) {
+    if (event.type === "turn.failed") failed = event.error?.message;
+    if (event.type === "error") error51 = event.message;
+  }
+  const message = [failed, error51].find((m) => typeof m === "string" && m.trim() !== "");
+  return message?.replace(/\s+/g, " ").trim().slice(0, 500);
 }
 function git(cwd, args, env) {
   const result = spawnSync3("git", args, { cwd, encoding: "utf8", env: env ? { ...process.env, ...env } : process.env, maxBuffer: 64 * 1024 * 1024 });
@@ -32027,7 +32046,8 @@ function resultFromExecution(prepared, execution, logFile) {
   const output = capOutput(extractFinalMessage(prepared.route.vendor, execution.stdout ?? execution.output), logFile);
   const base = { ...prepared, logFile, output };
   if (execution.exitCode !== 0) {
-    return { ok: false, ...base, error: `dispatch command exited with code ${execution.exitCode}`, exitCode: execution.exitCode };
+    const why = extractVendorError(prepared.route.vendor, execution.stdout ?? execution.output);
+    return { ok: false, ...base, error: `dispatch command exited with code ${execution.exitCode}${why ? `: ${why}` : ""}`, exitCode: execution.exitCode };
   }
   if (output.trim() === "") {
     return { ok: false, ...base, error: "dispatch exited 0 but produced no final message (killed or crashed silently?)", exitCode: 1 };

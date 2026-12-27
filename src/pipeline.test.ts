@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { capOutput, carryForward, executeDispatch, extractFileChanges, extractFinalMessage, formatCheck, prepareDispatch, runDispatch, runVerify, type DispatchOptions } from "./pipeline.ts";
+import { capOutput, carryForward, executeDispatch, extractFileChanges, extractFinalMessage, extractVendorError, formatCheck, prepareDispatch, rollResets, runDispatch, runVerify, type DispatchOptions } from "./pipeline.ts";
 import type { VendorUsage } from "./usage.ts";
 
 // Every test runs against a fixture config and a temp ALLOYD_HOME, so nothing
@@ -305,6 +305,30 @@ test("capOutput keeps head and tail and names the omitted bytes and the log", ()
   assert.ok(capped.startsWith("a".repeat(20)));
   assert.ok(capped.endsWith("z".repeat(20)));
   assert.match(capped, /80 bytes omitted \(full output: \/tmp\/x\.log\)/);
+});
+
+test("rollResets reads a Codex window past its reset as 0% and keeps the others", () => {
+  const now = 1_000_000;
+  const codex = (primary: number, secondary: number): VendorUsage => ({
+    vendor: "codex", windows: [{ usedPercent: 90, resetsAt: primary }, { usedPercent: 18, resetsAt: secondary }], freshnessTs: now - 30_000, stale: true,
+  });
+  const rolled = rollResets(codex(now - 1, now + 60), now);
+  assert.deepEqual(rolled.windows, [{ usedPercent: 0, resetsAt: 0 }, { usedPercent: 18, resetsAt: now + 60 }]);
+  assert.equal(rolled.stale, false);
+  assert.equal(rollResets({ ...codex(now - 1, now + 60), stale: false }, now).windows[0]?.usedPercent, 0, "a fresh reading rolls too");
+  assert.deepEqual(rollResets(codex(now + 1, now + 60), now), codex(now + 1, now + 60));
+  assert.equal(rollResets(codex(now - 1, 0), now).stale, true, "a window with no reset time can't be judged");
+  assert.equal(rollResets(UNKNOWN_USAGE.codex, now).stale, true);
+});
+
+test("extractVendorError prefers turn.failed, then the last error event, on one capped line", () => {
+  const line = (event: unknown): string => JSON.stringify(event);
+  const item = line({ type: "item.completed", item: { type: "error", message: "clamping hook timeout" } });
+  const error = line({ type: "error", message: "stream lost" });
+  assert.equal(extractVendorError("codex", [item, error, line({ type: "turn.failed", error: { message: "flagged\n for risk" } })].join("\n")), "flagged for risk");
+  assert.equal(extractVendorError("codex", [item, error].join("\n")), "stream lost");
+  assert.equal(extractVendorError("codex", `${item}\nplain text`), undefined);
+  assert.equal(extractVendorError("codex", line({ type: "error", message: "x".repeat(900) }))?.length, 500);
 });
 
 test("carryForward keeps a TTL-stale reading until its window resets", () => {

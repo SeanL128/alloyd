@@ -68,6 +68,16 @@ export function carryForward(usage: VendorUsage, now: number): VendorUsage {
   return { ...usage, stale: false, carried: true };
 }
 
+// A Codex window past its reset reads 0% until Codex runs again, by the same
+// lower-bound reasoning as carryForward. Calling it unknown made every open
+// session probe at each 5-hour reset, and each probe started the next window.
+// Codex only: a Claude reading past its reset still holds a fallback (R2b-1c).
+export function rollResets(usage: VendorUsage, now: number): VendorUsage {
+  const past = (w: { resetsAt: number }): boolean => w.resetsAt > 0 && now >= w.resetsAt;
+  if (!usage.windows.some(past) || usage.windows.some((w) => !(w.resetsAt > 0))) return usage;
+  return { ...usage, windows: usage.windows.map((w) => (past(w) ? { usedPercent: 0, resetsAt: 0 } : w)), stale: false, carried: true };
+}
+
 function readClaude(now: number): VendorUsage {
   try {
     const usage = parseClaudeUsage(readFileSync(CLAUDE_FILE, "utf8"));
@@ -82,7 +92,7 @@ function recentCodexRollouts(): string[] {
   return globSync(CODEX_GLOB)
     .map((path) => ({ path, mtime: statSync(path).mtimeMs }))
     .sort((a, b) => b.mtime - a.mtime)
-    .slice(0, 3)
+    .slice(0, 20) // several runs can start (or fail) at once, before any holds a reading
     .map(({ path }) => path);
 }
 
@@ -104,32 +114,38 @@ function readCodexRollout(path: string): string {
 }
 
 function readCodex(now: number): VendorUsage {
+  return carryForward(rollResets(readCodexRollouts(now), now), now);
+}
+
+function readCodexRollouts(now: number): VendorUsage {
   try {
+    // The newest reading, not the newest file: a busy older run can touch its
+    // rollout after another run logged a later reading.
+    let usage = unknown("codex");
     for (const path of recentCodexRollouts()) {
-      const usage = parseCodexUsage(readCodexRollout(path));
-      if (usage.windows.length === 0) continue;
-      if (isStale(usage.freshnessTs, now, TTL_SECONDS)) usage.stale = true;
-      return usage;
+      const reading = parseCodexUsage(readCodexRollout(path));
+      if (reading.windows.length > 0 && (usage.windows.length === 0 || reading.freshnessTs > usage.freshnessTs)) usage = reading;
     }
-    return unknown("codex");
+    if (usage.windows.length > 0 && isStale(usage.freshnessTs, now, TTL_SECONDS)) usage.stale = true;
+    return usage;
   } catch {
     return unknown("codex");
   }
 }
 
 export function readUsageNow(now = Date.now() / 1000): Usage {
-  return { claude: carryForward(readClaude(now), now), codex: carryForward(readCodex(now), now) };
+  return { claude: carryForward(readClaude(now), now), codex: readCodex(now) };
 }
 
-// Probes only when a vendor has no usable reading at all (none, or its window
-// reset since). A reading carried within its window is not worth a probe.
+// Probes only when Codex has no usable reading at all. One carried within its
+// window, or rolled past its reset, is not worth a probe.
 export async function readUsage(opts: { probe: boolean; config?: RouterConfig }): Promise<Usage> {
   const now = Date.now() / 1000;
   const usage = readUsageNow(now);
   if (opts.probe && usage.codex.stale && verifyVendor("codex").ok) {
     const model = cheapModel(opts.config, "codex") ?? "gpt-6-luna";
     console.error(`probing codex with ${model} (no usable reading)…`);
-    if (await probeVendor("codex", model)) usage.codex = carryForward(readCodex(Date.now() / 1000), now);
+    if (await probeVendor("codex", model)) usage.codex = readCodex(Date.now() / 1000);
   }
   return usage;
 }
@@ -285,6 +301,20 @@ export function extractFileChanges(text: string): string[] {
     }
   }
   return [...paths];
+}
+
+// Why Codex itself says the run failed: its turn.failed event, else its last
+// top-level error event. One line, capped.
+export function extractVendorError(vendor: Vendor, text: string): string | undefined {
+  if (vendor !== "codex") return undefined;
+  let failed: unknown;
+  let error: unknown;
+  for (const event of codexEvents(text)) {
+    if (event.type === "turn.failed") failed = event.error?.message;
+    if (event.type === "error") error = event.message;
+  }
+  const message = [failed, error].find((m): m is string => typeof m === "string" && m.trim() !== "");
+  return message?.replace(/\s+/g, " ").trim().slice(0, 500);
 }
 
 // Shell commands can edit files that leave no file_change event (and, under
@@ -489,7 +519,8 @@ function resultFromExecution(prepared: PreparedDispatch, execution: DispatchExec
   const output = capOutput(extractFinalMessage(prepared.route.vendor, execution.stdout ?? execution.output), logFile);
   const base = { ...prepared, logFile, output };
   if (execution.exitCode !== 0) {
-    return { ok: false, ...base, error: `dispatch command exited with code ${execution.exitCode}`, exitCode: execution.exitCode };
+    const why = extractVendorError(prepared.route.vendor, execution.stdout ?? execution.output);
+    return { ok: false, ...base, error: `dispatch command exited with code ${execution.exitCode}${why ? `: ${why}` : ""}`, exitCode: execution.exitCode };
   }
   if (output.trim() === "") {
     // A SIGTERM-killed codex exec exits 0 with empty stdout; an empty final

@@ -156,7 +156,7 @@ async function deliverOne($: EngineInterface, run: Run, it: Item): Promise<void>
   }
   // Claim first: a second Claude run of the same brief is worse than a lost notice.
   if (!(await claim())) return
-  const head = `[alloyd] job ${it.id}: ${it.subagentType} → ${it.vendor}/${it.model} (${it.effort}) failed before making any edits (log: ${it.logFile}).`
+  const head = `[alloyd] job ${it.id}: ${it.subagentType} → ${it.vendor}/${it.model} (${it.effort}) failed before making any edits (report: ${it.reportFile ?? it.logFile}).`
   let text: string
   if (it.fallback.held) {
     text = `${head} alloyd did not re-run it on Claude because ${it.fallback.held}. Re-issue the ${it.fallback.subagentType} call when Claude has room.`
@@ -174,9 +174,10 @@ async function deliverOne($: EngineInterface, run: Run, it: Item): Promise<void>
   await $.prompt.submit({ text, wait: false })
 }
 
-// A Codex reading goes unknown once its window resets, which would keep every
-// call on Claude; refresh it from the watcher, never on the tool.call path, and
-// beside delivery rather than in front of it (a probe can take minutes).
+// With no Codex reading at all, every call stays on Claude; get one from the
+// watcher, never on the tool.call path, and beside delivery rather than in front
+// of it (a probe can take minutes). A window reset is not such a case: see
+// rollResets in src/pipeline.ts.
 // ponytail: sessions that hit this at the same moment may each probe once.
 async function probe(run: Run, root: string): Promise<void> {
   if (probing) return
