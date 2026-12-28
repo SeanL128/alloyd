@@ -453,13 +453,16 @@ export async function prepareDispatch(opts) {
         };
     }
 }
-function resultFromExecution(prepared, execution, logFile) {
+function resultFromExecution(prepared, execution, logFile, messageCap) {
     // Parse the clean stdout when the exec separates it; fall back to combined
     // output for execs that don't (extractFinalMessage tolerates non-JSON).
-    const output = capOutput(extractFinalMessage(prepared.route.vendor, execution.stdout ?? execution.output), logFile);
+    const raw = execution.stdout ?? execution.output;
+    const message = extractFinalMessage(prepared.route.vendor, raw);
+    // No final message returns the raw stream, which keeps the default cap.
+    const output = capOutput(message, logFile, message === raw ? undefined : messageCap);
     const base = { ...prepared, logFile, output };
     if (execution.exitCode !== 0) {
-        const why = extractVendorError(prepared.route.vendor, execution.stdout ?? execution.output);
+        const why = extractVendorError(prepared.route.vendor, raw);
         return { ok: false, ...base, error: `dispatch command exited with code ${execution.exitCode}${why ? `: ${why}` : ""}`, exitCode: execution.exitCode };
     }
     if (output.trim() === "") {
@@ -531,7 +534,8 @@ async function check(prepared, snapshot, run) {
 }
 export async function executeDispatch(prepared, 
 // onSpawn fires for the vendor and for each verify run, so a cancel always
-// has the live group; cancelled is checked between the two.
+// has the live group; cancelled is checked between the two. messageCap raises
+// the output cap for the vendor's final message.
 opts = {}) {
     const id = opts.jobId ?? newJobId();
     let pre;
@@ -557,7 +561,7 @@ opts = {}) {
             onSpawn: opts.onSpawn,
         });
         const logFile = writeLog(id, execution.output);
-        const result = resultFromExecution(prepared, execution, logFile);
+        const result = resultFromExecution(prepared, execution, logFile, opts.messageCap);
         const checked = await check(prepared, snapshot, { pre, succeeded: result.ok && !opts.cancelled?.(), background: opts.background, onSpawn: opts.onSpawn });
         return { ...result, ...(checked ? { check: checked } : {}), rawOutput: execution.stdout ?? execution.output };
     }

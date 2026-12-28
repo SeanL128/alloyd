@@ -16,6 +16,9 @@ import { known, maxUsed, type VendorUsage } from "./usage.ts";
 // (`dispatch-cli run-agent <id>`) never re-selects the route.
 
 const HOT_PERCENT = 80;
+// A report is a file read on demand, so it holds far more than a dispatch
+// result. Full reviews measured 3.7-17.2 KB (15 jobs, 2026-12-27).
+const REPORT_CAP_BYTES = 32 * 1024;
 const VERIFY_LINE = /^[ \t]*Verify:[ \t]*(.+)$/m;
 
 export type AgentCall = {
@@ -341,6 +344,7 @@ export async function runAgentJob(id: string): Promise<void> {
       {
         jobId: id,
         onSpawn: trackChild,
+        messageCap: REPORT_CAP_BYTES,
       },
     );
     const files = extractFileChanges(result.rawOutput ?? "").map((path) => toRelative(spec.runCwd, path));

@@ -554,6 +554,15 @@ test("verify gate: a cancel during the read-only pre-run stops the vendor launch
   assert.match(result.error ?? "", /cancelled/);
 });
 
+test("a dispatch result caps the final message at 6 KB by default", async () => {
+  const text = "x".repeat(20_000);
+  const result = await executeDispatch(
+    { route: { role: "builder", vendor: "codex", model: "m", effort: "low" }, reason: "", command: "", argv: [], prompt: "", cwd: dir, warnings: [] },
+    { exec: async () => ({ output: JSON.stringify({ type: "item.completed", item: { type: "agent_message", text } }), exitCode: 0 }) },
+  );
+  assert.match(result.output ?? "", /13856 bytes omitted/);
+});
+
 test("runVerify kills the whole group: an ignored TERM and a backgrounded child both die", async () => {
   const pidFile = join(dir, "bg.pid");
   const overrun = await runVerify(`trap '' TERM; sleep 5 & echo $! > ${pidFile}; sleep 5`, dir, { limitMs: 300 });

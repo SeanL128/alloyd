@@ -3,7 +3,8 @@
 Delegate as you usually do; alloyd picks the vendor.
 
 - **Subagents (Claude Code):** alloyd sends `grunt` and `reviewer` calls to
-  Codex when Codex has more headroom. A grunt brief needs a
+  Codex while Codex is under 80% of its limits; a grunt also needs Codex to
+  have more headroom than Claude. A grunt brief needs a
   `Verify: <command>` line to be eligible (the command alone, no prose after it); alloyd re-runs it and reports the
   exit code. A reviewer's Verify line is run before the review and its output
   handed over.

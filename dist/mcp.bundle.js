@@ -32042,11 +32042,13 @@ ${pack}` : body;
     };
   }
 }
-function resultFromExecution(prepared, execution, logFile) {
-  const output = capOutput(extractFinalMessage(prepared.route.vendor, execution.stdout ?? execution.output), logFile);
+function resultFromExecution(prepared, execution, logFile, messageCap) {
+  const raw = execution.stdout ?? execution.output;
+  const message = extractFinalMessage(prepared.route.vendor, raw);
+  const output = capOutput(message, logFile, message === raw ? void 0 : messageCap);
   const base = { ...prepared, logFile, output };
   if (execution.exitCode !== 0) {
-    const why = extractVendorError(prepared.route.vendor, execution.stdout ?? execution.output);
+    const why = extractVendorError(prepared.route.vendor, raw);
     return { ok: false, ...base, error: `dispatch command exited with code ${execution.exitCode}${why ? `: ${why}` : ""}`, exitCode: execution.exitCode };
   }
   if (output.trim() === "") {
@@ -32132,7 +32134,7 @@ ${capOutput(pre.output)}`;
       onSpawn: opts.onSpawn
     });
     const logFile = writeLog(id, execution.output);
-    const result = resultFromExecution(prepared, execution, logFile);
+    const result = resultFromExecution(prepared, execution, logFile, opts.messageCap);
     const checked = await check2(prepared, snapshot, { pre, succeeded: result.ok && !opts.cancelled?.(), background: opts.background, onSpawn: opts.onSpawn });
     return { ...result, ...checked ? { check: checked } : {}, rawOutput: execution.stdout ?? execution.output };
   } catch (error51) {

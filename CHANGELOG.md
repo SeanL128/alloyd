@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.6] - 2026-12-27
+
+### Fixed
+- Grunt and reviewer report files keep up to 32 KB of the delegate's message. The old 6 KB cap cut the middle out of most reviews. Explicit dispatch results stay at 6 KB, since they go straight into the session's context.
+- The ambient rule and docs now state the real reviewer routing: `reviewer` calls go to Codex while Codex is under 80% of its limits. They said Codex also needed more headroom than Claude, which is true only for `grunt`.
+
 ## [0.3.5] - 2026-12-27
 
 ### Changed

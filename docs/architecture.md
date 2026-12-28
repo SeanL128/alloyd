@@ -30,7 +30,7 @@ The purity/testability claim applies to the **core only**.
 
 | Surface | What it is | Ships |
 |---------|-----------|-------|
-| Agent interception | Claude Code hooks module (`hooks/intercept.tsx`): `grunt`/`reviewer` subagent calls go to Codex when it has more headroom | primary on Claude Code |
+| Agent interception | Claude Code hooks module (`hooks/intercept.tsx`): `grunt`/`reviewer` subagent calls go to Codex while it is under 80% of its limits; a grunt also needs Codex to have more headroom than Claude | primary on Claude Code |
 | MCP server | Dispatch tool both Claude Code and Codex register | explicit work-unit surface; primary on Codex |
 | Session-level router | Reads both meters, answers "which CLI drives this session?" (`alloyd status`, MCP `status`) | core surface |
 | CLI wrapper | Thin wrapper over the same core for manual/scripted use | alongside MCP |
@@ -109,7 +109,9 @@ in the plugin's `.mcp.json`, `codex` in Codex's `config.toml`). A role with
 the driver returns "keep this in-session" instead of spawning a copy of itself.
 
 **Output and cleanup.** Every returned output is capped (6 KB head + tail, the
-omitted size stated) and the full log is written to
+omitted size stated), because it lands in the driver's context. A subagent
+report is a file read on demand, so it keeps up to 32 KB of the delegate's final
+message; verify output and a raw stream stay at 6 KB. The full log is written to
 `~/.claude/alloyd/logs/<id>.log`. A dispatch can take an optional `cwd`, echoed
 in the route line. The child runs in its own process group, so a timeout kills
 the whole tree. Status and the route line warn when a band's Codex model is

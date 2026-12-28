@@ -14,6 +14,9 @@ import { known, maxUsed } from "./usage.js";
 // happens here, before the hook answers async_launched, and the detached child
 // (`dispatch-cli run-agent <id>`) never re-selects the route.
 const HOT_PERCENT = 80;
+// A report is a file read on demand, so it holds far more than a dispatch
+// result. Full reviews measured 3.7-17.2 KB (15 jobs, 2026-12-27).
+const REPORT_CAP_BYTES = 32 * 1024;
 const VERIFY_LINE = /^[ \t]*Verify:[ \t]*(.+)$/m;
 const JOB_ID = /^[0-9a-z]{6,12}-[0-9a-z]{1,12}$/;
 export function verifyLine(prompt) {
@@ -328,6 +331,7 @@ export async function runAgentJob(id) {
         const result = await executeDispatch({ route: spec.route, reason: "intercepted", command: "", argv: buildArgv(config, spec.route), prompt, cwd: spec.runCwd, warnings: [] }, {
             jobId: id,
             onSpawn: trackChild,
+            messageCap: REPORT_CAP_BYTES,
         });
         const files = extractFileChanges(result.rawOutput ?? "").map((path) => toRelative(spec.runCwd, path));
         const commands = countShellCommands(result.rawOutput ?? "");

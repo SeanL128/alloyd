@@ -29,7 +29,8 @@ acceptance criteria. `--cwd` runs the dispatched CLI in another directory.
 `--dry-run` prints the resolved route and command without executing it. A
 route that lands on the CLI you are driving from answers "keep this
 in-session" instead of spawning a copy of itself. Returned output is capped
-(6 KB, head and tail) and the full log is written to
+(6 KB, head and tail; a subagent report file keeps up to 32 KB of the
+delegate's message) and the full log is written to
 `~/.claude/alloyd/logs/<id>.log`.
 
 The brief may also carry `verify`, a shell command such as `npm test`. alloyd
@@ -60,9 +61,11 @@ each dispatch. The MCP `status` tool lists running and finished jobs.
 
 With the plugin installed, nothing changes in how you work: the model
 delegates to its usual subagents, and alloyd decides the vendor. A call to a
-subagent type listed in the config's `intercept` map (by default `grunt` and
-`reviewer`) goes to Codex when Codex has more headroom, and otherwise runs on
-Claude as usual with a note naming the reason. A `grunt` brief is eligible
+subagent type listed in the config's `intercept` map (by default
+`grunt` and `reviewer`) goes to Codex while Codex is under 80% of its limits and
+under `maxCodexJobs`. A `grunt` also needs Codex to have more headroom than
+Claude; `reviewer` does not, because its role sets `prefer: "other"`. Otherwise
+the call runs on Claude as usual with a note naming the reason. A `grunt` brief is eligible
 only when it carries a `Verify: <command>` line (the command alone: alloyd runs the whole line in a shell, so prose after it breaks the run), which alloyd re-runs itself
 after Codex finishes.
 

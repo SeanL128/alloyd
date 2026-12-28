@@ -29,6 +29,14 @@ process.stdin.on("data", (d) => (input += d)).on("end", () => {
     console.log(JSON.stringify({ type: "turn.failed", error: { message: "flagged for risk" } }));
     process.exit(3);
   }
+  else if (process.argv[2] === "long" || process.argv[2] === "huge") {
+    const pad = "x".repeat(process.argv[2] === "long" ? 10_000 : 20_000);
+    console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "START" + pad + "MIDDLE" + pad + "END" } }));
+  }
+  else if (process.argv[2] === "stream-fail") {
+    for (let i = 0; i < 400; i++) console.log(JSON.stringify({ type: "item.completed", item: { type: "reasoning", text: "step " + i } }));
+    process.exitCode = 3;
+  }
   else console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "fake report: " + input.length } }));
 });
 `);
@@ -85,6 +93,23 @@ test("a normal run records the vendor pid, writes the report, marks done and fre
   assert.notEqual(record.vendorPidStart, "unconfirmed", "the second write confirms the vendor pid");
   assert.match(readFileSync(record!.reportFile!, "utf8"), /no tests run[\s\S]*fake report: \d+/);
   assert.equal(existsSync(join(home, "slots", "0")), false);
+});
+
+test("a report keeps a review-length message whole, and cuts past 32 KB or a raw stream past 6 KB", async () => {
+  const report = async (model: string): Promise<string> => {
+    const id = `${Date.now().toString(36)}-${model}`;
+    setup(id, model, undefined, work, undefined, false);
+    await runAgentJob(id);
+    return readFileSync(readJob(id)!.reportFile!, "utf8");
+  };
+  const long = await report("long");
+  assert.match(long, /STARTx+MIDDLEx+END/);
+  assert.doesNotMatch(long, /bytes omitted/);
+  const huge = await report("huge");
+  assert.match(huge, /START[\s\S]*… 7246 bytes omitted \(full output: [\s\S]*END/); // 40,014 - 32,768
+  const stream = await report("stream-fail");
+  const log = readFileSync(/full output: (.+?)\)/.exec(stream)![1]!, "utf8");
+  assert.match(stream, new RegExp(`… ${Buffer.byteLength(log) - 6144} bytes omitted`));
 });
 
 test("a record cancelled before the runner starts never runs the vendor", async () => {
