@@ -209,4 +209,11 @@ test("the shipped default config parses and validates", () => {
     const other = r.vendor === "claude" ? "codex" : "claude";
     assert.doesNotThrow(() => substitute(cfg, r, other), `role ${role} must be substitutable`);
   }
+  // Sonnet and Sol are each in two bands; the first match must pair them
+  const to = (vendor: "claude" | "codex", model: string) =>
+    substitute(cfg, { role: "x", vendor, model, effort: "medium" }, vendor === "claude" ? "codex" : "claude").model;
+  assert.equal(to("claude", "claude-sonnet-5-6"), "gpt-6.2-sol");
+  assert.equal(to("codex", "gpt-6.2-sol"), "claude-sonnet-5-6");
+  assert.equal(to("codex", "gpt-6.1-terra"), "claude-sonnet-5-6");
+  assert.equal(to("claude", "claude-opus-5-6"), "gpt-6.2-sol");
 });

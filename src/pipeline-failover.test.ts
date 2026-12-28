@@ -99,7 +99,7 @@ test("keeps the planner on Claude when both file-backed meters are cool", async 
   assert.equal(result.ok, true);
   assert.ok(result.route);
   assert.equal(result.route.vendor, "claude");
-  assert.equal(result.route.model, "claude-opus-5-5");
+  assert.equal(result.route.model, "claude-opus-5-6");
 });
 
 test("a TTL-stale file reading is carried while its window has not reset", () => {

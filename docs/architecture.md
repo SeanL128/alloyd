@@ -213,9 +213,14 @@ derived from published benchmark results):
 
 | Band | Claude | ChatGPT |
 |------|--------|---------|
-| Frontier | Opus 5.5 | GPT-6.2 Sol |
-| Value/mid | Sonnet 5.5 | GPT-6.1 Terra |
+| Value/mid | Sonnet 5.6 | GPT-6.2 Sol |
+| Light | Sonnet 5.6 | GPT-6.1 Terra |
+| Frontier | Opus 5.6 | GPT-6.2 Sol |
 | Cheap | Haiku 5.5 | GPT-6 Luna |
+
+Listed in config order, because `substitute()` takes the first matching band. Sonnet
+and Sol fail over to each other, Terra fails over to Sonnet, and Opus to Sol. GPT-6.3
+Astra scores closer to Opus but is left out on cost.
 
 A role tier may also set `write: false` (Codex `--sandbox read-only`, Claude
 `--permission-mode plan`) and `prefer: "other"`. Top-level settings:
@@ -343,11 +348,11 @@ dispatched work continues to run in the user's real environment.
   is ambient.
 - **Mandatory planning/approval ceremony around dispatches** Cut;
   may return later as an *optional* quality mode, but nothing depends on it.
-- **Fable 5 in the shipped default bands** Fable 5 is now a permanent
-  subscription model, but only on Max/Enterprise plans, so the shipped
-  `config/default.json` stays plan-universal; the config-setup skill applies
-  the plan-gated Fable band variant (see the Fable 5 recalibration section in
-  `docs/calibration/benchmark-data.md`). (Mythos 5 still excluded —
+- **Fable in the shipped default bands** Fable 5.2 scores below Opus 5.6 at
+  medium and high effort and costs 3-5x more per task (see the 2026-12-27
+  recalibration in `docs/calibration/benchmark-data.md`). It is also included
+  only on Max and higher plans; Pro pays for it with usage credits.
+  (Mythos 5 still excluded —
   gated/invite-only.)
 - **Heuristic inline-work detection** The enforcement hook can only
   intercept the dispatch path; inline leakage is accepted and mitigated only by

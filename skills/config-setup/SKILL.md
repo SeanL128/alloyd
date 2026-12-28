@@ -37,18 +37,19 @@ shipped config are illustrative examples, not a taxonomy.
 - Band data: the shipped `config/default.json` bands, set manually from
   published benchmarks (no measured curves — placements rest on the band
   ordering and effort ladder; say so when quoting tradeoffs).
-- Before proposing bands, ask which Claude plan the user has: Pro/Team or
-  Max/Enterprise. Fable is dispatchable only on Max/Enterprise. For
-  Max/Enterprise, offer a Fable variant: add an `apex` band
-  `{ claude: claude-fable-5-2, codex: gpt-6.2-astra }` (equal caliber at
-  medium/high per docs/calibration/benchmark-data.md). For Pro/Team, keep the
-  shipped bands and do not add Fable, because dispatch would fail. Quote
-  placements at medium/high effort only; max rarely helps.
+- Every shipped model runs on any paid Claude plan and on ChatGPT Plus, so the
+  bands don't depend on the plan. Don't propose Fable: at medium/high effort
+  Opus 5.6 scores higher for a fraction of the cost, and on Pro Fable bills
+  usage credits (docs/calibration/benchmark-data.md). If the user asks for it,
+  confirm a Max or higher plan first. Quote placements at medium/high effort
+  only; max rarely helps.
+- Band order matters: a model may sit in two bands, and failover takes the
+  first match.
+- GPT-6.3 Astra is left out on cost; add it only if the user asks.
 
 ## Scenario A — first-time setup
 
-1. Ask the user's Claude plan before proposing bands; on Max/Enterprise,
-   include the Fable variant above. Then ask whether the user wants
+1. Ask whether the user wants
    data-informed proposals (opt-in): with
    consent, read recent activity — Claude side `~/.claude/usage-status.json`
    and recent session transcripts; Codex side recent
@@ -78,8 +79,6 @@ shipped config are illustrative examples, not a taxonomy.
 1. Identify the new model(s): ask, and/or read what the CLIs know (Codex
    `~/.codex/models_cache.json` if present; `claude --help`/docs for the
    Claude list). Auto-detection is a nicety — asking is fine.
-   Ask the user's Claude plan before proposing Fable bands: use the Fable
-   variant above only on Max/Enterprise; Pro/Team keep shipped bands.
 2. Place the new model from published benchmarks: pull the alloyd
    project's latest released bands (git pull of the repo / plugin update)
    or reason from public benchmark results, slot the new model in, and

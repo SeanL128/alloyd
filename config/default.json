@@ -1,10 +1,10 @@
 {
-  "_note": "Default role/tier map shipped with alloyd. Recalibrated 2026-12-08 from Artificial Analysis Intelligence Index v5.0.2 at medium/high effort (first calibrated 2026-07-17) — full dataset + derivation in docs/calibration/benchmark-data.md. The shipped bands are plan-universal. Fable and GPT-6.2 Astra are left out: Fable is plan-gated, and Astra has no Claude peer at medium/high effort (see docs/calibration/benchmark-data.md). The planner/builder/grunt/reviewer roles are ILLUSTRATIVE STARTING EXAMPLES, not a required set — roles are user-defined aliases over (band, effort) points; rename/replace them freely (the config-setup skill personalizes them). Every role's model MUST appear in a band so cross-vendor failover can substitute an equal-caliber tier. Edit freely — nothing here is baked into code. Dispatch templates are user-editable but must keep the {model} and {effort} placeholders; the prompt goes on stdin, and templates may not contain quotes or shell syntax (they are split into argv, no shell). `calibrated` is the date the bands were last checked; status warns after 90 days.",
-  "calibrated": "2026-12-08",
+  "_note": "Default role/tier map shipped with alloyd. Recalibrated 2026-12-27 from Artificial Analysis Intelligence Index v5.1.1 at medium/high effort (first calibrated 2026-07-17) — full dataset + derivation in docs/calibration/benchmark-data.md. The shipped bands are plan-universal. Fable and GPT-6.3 Astra are left out on cost (see docs/calibration/benchmark-data.md). Band order matters: Sonnet and Sol each sit in two bands, and failover takes the first match, so Sonnet and Sol go to each other, Terra goes to Sonnet, and Opus goes to Sol. The planner/builder/grunt/reviewer roles are ILLUSTRATIVE STARTING EXAMPLES, not a required set — roles are user-defined aliases over (band, effort) points; rename/replace them freely (the config-setup skill personalizes them). Every role's model MUST appear in a band so cross-vendor failover can substitute an equal-caliber tier. Edit freely — nothing here is baked into code. Dispatch templates are user-editable but must keep the {model} and {effort} placeholders; the prompt goes on stdin, and templates may not contain quotes or shell syntax (they are split into argv, no shell). `calibrated` is the date the bands were last checked; status warns after 90 days.",
+  "calibrated": "2026-12-27",
   "roles": {
     "planner": {
       "vendor": "claude",
-      "model": "claude-opus-5-5",
+      "model": "claude-opus-5-6",
       "effort": "medium"
     },
     "builder": {
@@ -19,7 +19,7 @@
     },
     "reviewer": {
       "vendor": "claude",
-      "model": "claude-opus-5-5",
+      "model": "claude-opus-5-6",
       "effort": "high",
       "write": false,
       "prefer": "other"
@@ -27,17 +27,24 @@
   },
   "bands": [
     {
-      "name": "frontier",
+      "name": "value",
       "models": {
-        "claude": "claude-opus-5-5",
+        "claude": "claude-sonnet-5-6",
         "codex": "gpt-6.2-sol"
       }
     },
     {
-      "name": "value",
+      "name": "light",
       "models": {
-        "claude": "claude-sonnet-5-5",
+        "claude": "claude-sonnet-5-6",
         "codex": "gpt-6.1-terra"
+      }
+    },
+    {
+      "name": "frontier",
+      "models": {
+        "claude": "claude-opus-5-6",
+        "codex": "gpt-6.2-sol"
       }
     },
     {

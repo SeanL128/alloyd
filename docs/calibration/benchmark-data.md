@@ -518,3 +518,42 @@ Sonnet should run at high. Opus at medium (48.3) beats Sonnet at high (41.5).
 
 **Default roles.** planner = sonnet-5-5/high, builder = gpt-6.2-sol/medium,
 reviewer = opus-5-5/high.
+
+---
+
+## 2026-12-27 recalibration (AA Intelligence Index v5.1.1)
+
+Supersedes the 2026-12-08 bands. Adds Claude Opus 5.6, Claude Sonnet 5.6 and
+GPT-6.3 Astra. Source: per-effort rows in AA's model data. AA moved from index
+v5.0.2 to v5.1.1, so these scores and costs don't compare with the table above;
+every model was re-read. Placements are read at medium and high only.
+
+| Model | low | medium | high | xhigh | max | cost/task medium · high |
+|---|---|---|---|---|---|---|
+| Claude Opus 5.6 | 58.7 | 58.9 | 61.2 | 62.1 | 65.2 | $1.62 · $2.20 |
+| Claude Sonnet 5.6 | 45.9 | 49.1 | 54.2 | 57.4 | 59.3 | $0.74 · $1.42 |
+| Claude Haiku 5.5 | 17.2 | 22.1 | 26.3 | 31.2 | 34.2 | $0.46 · $0.84 |
+| Claude Fable 5.2 | 50.6 | 53.6 | 58.1 | 59.0 | 61.9 | $4.57 · $11.00 |
+| GPT-6.3 Astra | 38.6 | 53.7 | 57.6 | 58.9 | 61.5 | $1.20 · $2.39 |
+| GPT-6.2 Sol | 35.9 | 47.9 | 51.1 | 51.8 | 53.8 | $0.47 · $0.65 |
+| GPT-6.1 Terra | 25.0 | 33.7 | 37.9 | 41.1 | 47.1 | $0.20 · $0.31 |
+| GPT-6 Luna | 8.9 | 16.3 | 18.8 | 20.6 | 24.4 | $0.05 · $0.11 |
+
+**Bands.** Failover keeps the role's effort, so peers are matched at equal effort:
+- value: `claude-sonnet-5-6` ↔ `gpt-6.2-sol`: 49.1/47.9 at medium, 54.2/51.1 at high.
+- light: `claude-sonnet-5-6` ↔ `gpt-6.1-terra`: 49.1/33.7 at medium, 54.2/37.9 at high. Not
+  equals. Terra sits between Haiku and Sonnet, about 12 points above Haiku, so failover goes up.
+  This band comes after value, so Sonnet itself fails over to Sol.
+- frontier: `claude-opus-5-6` → `gpt-6.2-sol`: 58.9/47.9 at medium, 61.2/51.1 at high. Not
+  equals. This band also comes after value, so Sol fails over to Sonnet, its closest match.
+- cheap: `claude-haiku-5-5` ↔ `gpt-6-luna`: 22.1/16.3 at medium, 26.3/18.8 at high.
+
+**Left out.** Fable 5.2 scores below Opus 5.6 at medium and high for 3-5x the cost per task. GPT-6.3 Astra is Opus's closest match, but the owner left it
+out on cost: about 6 points above Sol at medium and high.
+
+**Astra burn.** Astra costs 2.6x (medium) to 3.7x (high) as much as Sol per task in API dollars.
+The Plus allowance is reported as similar for both: 18-150 local messages per 5 hours for
+Astra and 17-180 for Sol. Those are estimates, and nobody has measured the meter here.
+
+**Default roles.** planner = opus-5-6/medium, builder = gpt-6.2-sol/medium,
+grunt = gpt-6.1-terra/medium, reviewer = opus-5-6/high.

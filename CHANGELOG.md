@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.5] - 2026-12-27
+
+### Changed
+- Default bands recalibrated for Claude Opus 5.6 and Claude Sonnet 5.6. Sonnet 5.6 now pairs with GPT-6.2 Sol, and Opus 5.6 still fails over to Sol. GPT-6.3 Astra is left out on cost. GPT-6.1 Terra moves to a new `light` band and still fails over to Sonnet.
+- The config-setup skill no longer offers a Fable variant. Opus 5.6 scores higher at medium and high effort for less.
+
 ## [0.3.4] - 2026-12-27
 
 ### Fixed
