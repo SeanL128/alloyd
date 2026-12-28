@@ -5,7 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { settings } from "./config.js";
-import { alloydHome, cancelJob, createJob, isCancelled, listJobs, newJobId, readJob, recordStart, releaseSlot, reserveSlot, sweepJobs, updateJob } from "./jobs.js";
+import { alloydHome, cancelJob, createJob, isCancelled, jobsDir, listJobs, newJobId, readJob, recordStart, releaseSlot, reserveSlot, statusJobs, sweepJobs, updateJob } from "./jobs.js";
 import { capOutput, configPath, driverFromEnv, executeDispatch, extractFinalMessage, formatRouteSummary, loadConfig, prepareDispatch, readUsage, } from "./pipeline.js";
 import { loadCodexModels, stalenessWarnings } from "./staleness.js";
 import { suggestRole } from "./suggest.js";
@@ -249,7 +249,7 @@ server.registerTool("dispatch_cancel", {
 });
 server.registerTool("status", {
     title: "Alloyd Status",
-    description: "Both vendors' usage, the driver verdict, the config file in use, staleness warnings, and running/recent jobs with their log and report paths.",
+    description: "Both vendors' usage, the driver verdict, the config file in use, staleness warnings, and running, unresolved and recent jobs with their log and report paths.",
     annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -268,7 +268,8 @@ server.registerTool("status", {
     }
     const { claude, codex } = await readUsage({ probe: true, config });
     const warnings = config ? stalenessWarnings(config, await loadCodexModels()) : [];
-    const jobs = listJobs().map((job) => ({
+    const { listed, omitted } = statusJobs(listJobs());
+    const jobs = listed.map((job) => ({
         id: job.id,
         source: job.source,
         role: job.role,
@@ -289,6 +290,7 @@ server.registerTool("status", {
         codex,
         warnings,
         jobs,
+        omittedJobs: omitted ? `${omitted} older finished jobs not listed; records in ${jobsDir()}` : undefined,
     }, null, 2));
 });
 server.registerTool("suggest_role", {

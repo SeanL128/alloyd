@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.10] - 2026-12-27
+
+### Changed
+- The MCP `status` tool no longer lists every job from the last 24 hours, which could put 15 KB into a session on a busy day. It lists running jobs, intercepted jobs whose notice was not delivered, jobs whose worktree still exists, and the 5 newest other finished jobs. It then counts the rest and names the folder that holds their records.
+
 ## [0.3.9] - 2026-12-27
 
 ### Fixed

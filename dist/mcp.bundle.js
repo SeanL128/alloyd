@@ -31129,6 +31129,9 @@ function updateJob(id, patch) {
   if (!record2) return void 0;
   return writeJob({ ...record2, ...patch });
 }
+function isDelivered(id) {
+  return existsSync(join(jobsDir(), `${id}.delivered`));
+}
 function isCancelled(id) {
   return existsSync(join(jobsDir(), `${id}.cancel`));
 }
@@ -31201,6 +31204,12 @@ function listJobs(now = Date.now()) {
     records.push(settle(record2, now));
   }
   return records.sort((a, b) => a.startedAt - b.startedAt);
+}
+function statusJobs(jobs, recent = 5) {
+  const open = (job) => ACTIVE.includes(job.status) || job.source === "agent" && !job.delivered && !isDelivered(job.id) || job.worktree !== void 0 && existsSync(job.worktree.path);
+  const newest = jobs.filter((job) => !open(job)).sort((a, b) => (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt)).slice(0, recent);
+  const listed = jobs.filter((job) => newest.includes(job) || open(job));
+  return { listed, omitted: jobs.length - listed.length };
 }
 function stopAll(record2) {
   stopGroup(record2.vendorPid, record2.vendorPidStart);
@@ -32475,7 +32484,7 @@ server.registerTool(
   "status",
   {
     title: "Alloyd Status",
-    description: "Both vendors' usage, the driver verdict, the config file in use, staleness warnings, and running/recent jobs with their log and report paths.",
+    description: "Both vendors' usage, the driver verdict, the config file in use, staleness warnings, and running, unresolved and recent jobs with their log and report paths.",
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -32493,7 +32502,8 @@ server.registerTool(
     }
     const { claude, codex } = await readUsage({ probe: true, config: config2 });
     const warnings = config2 ? stalenessWarnings(config2, await loadCodexModels()) : [];
-    const jobs = listJobs().map((job) => ({
+    const { listed, omitted } = statusJobs(listJobs());
+    const jobs = listed.map((job) => ({
       id: job.id,
       source: job.source,
       role: job.role,
@@ -32513,7 +32523,8 @@ server.registerTool(
       claude,
       codex,
       warnings,
-      jobs
+      jobs,
+      omittedJobs: omitted ? `${omitted} older finished jobs not listed; records in ${jobsDir()}` : void 0
     }, null, 2));
   }
 );

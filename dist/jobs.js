@@ -203,6 +203,19 @@ export function listJobs(now = Date.now()) {
 export function activeJobs(filter = () => true, now = Date.now()) {
     return listJobs(now).filter((record) => ACTIVE.includes(record.status) && filter(record));
 }
+// What status lists: every job that still needs attention (active, an agent
+// notice not delivered, a worktree still on disk) plus the newest finished ones.
+// Explicit dispatches have no delivery marker, so they count as finished.
+export function statusJobs(jobs, recent = 5) {
+    const open = (job) => ACTIVE.includes(job.status)
+        || (job.source === "agent" && !job.delivered && !isDelivered(job.id))
+        || (job.worktree !== undefined && existsSync(job.worktree.path));
+    const newest = jobs.filter((job) => !open(job))
+        .sort((a, b) => (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt))
+        .slice(0, recent);
+    const listed = jobs.filter((job) => newest.includes(job) || open(job));
+    return { listed, omitted: jobs.length - listed.length };
+}
 function stopAll(record) {
     stopGroup(record.vendorPid, record.vendorPidStart);
     stopGroup(record.pid, record.pidStart);

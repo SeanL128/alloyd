@@ -55,7 +55,9 @@ Via the MCP tool, `dispatch` also accepts `background: true`: it returns a job
 id immediately and the work runs detached. Poll it with the `dispatch_result`
 tool, or stop it with `dispatch_cancel`, which kills its whole process group.
 Use this to fan out independent work units in parallel instead of blocking on
-each dispatch. The MCP `status` tool lists running and finished jobs.
+each dispatch. The MCP `status` tool lists running jobs, intercepted jobs whose
+notice was not delivered, jobs whose worktree still exists, and the 5 newest
+other finished jobs. It counts the rest and names the folder that holds their records.
 
 ## Subagent interception (Claude Code)
 

@@ -155,7 +155,8 @@ subagent-style conclusion rather than a terminal blob. The MCP `dispatch` tool
 takes `background: true` to return a job id immediately and poll it with
 `dispatch_result` (or stop it with `dispatch_cancel`) — the lever for fanning
 out independent dispatches without serially waiting on each. Background jobs
-are the same job records the interception uses, so `status` lists both.
+are the same job records the interception uses, so `status` lists both (every
+job that still needs attention, the 5 newest finished, and a count of the rest).
 
 ### Live usage awareness
 

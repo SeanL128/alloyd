@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { UNCONFIRMED, activeJobs, cancelJob, claimDelivery, createJob, historyDir, isAlive, isCancelled, isDelivered, jobsDir, listJobs, processStart, readJob, releaseSlot, reserveSlot, settle, sweepJobs, updateJob, writeJob, type JobRecord } from "./jobs.ts";
+import { UNCONFIRMED, activeJobs, cancelJob, claimDelivery, createJob, historyDir, isAlive, isCancelled, isDelivered, jobsDir, listJobs, processStart, readJob, releaseSlot, reserveSlot, settle, statusJobs, sweepJobs, updateJob, writeJob, type JobRecord } from "./jobs.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "alloyd-jobs-"));
 process.env.ALLOYD_HOME = dir;
@@ -461,4 +461,23 @@ test("cancel on a lost record stops its live vendor and leaves it lost, with no 
   } finally {
     vendor.kill("SIGKILL");
   }
+});
+
+test("statusJobs keeps every job that needs attention plus the newest finished, and counts the rest", () => {
+  const kept = join(dir, "kept-tree");
+  mkdirSync(kept, { recursive: true });
+  // Oldest first, so none of the first four is listed for being recent.
+  createJob(record("active", { pid: process.pid, startedAt: 1 }));
+  createJob(record("unread", { status: "done", startedAt: 2, endedAt: 2 }));
+  createJob(record("tree", { status: "done", startedAt: 3, endedAt: 3, delivered: true, worktree: { path: kept, branch: "b" } }));
+  createJob(record("treegone", { status: "done", startedAt: 4, endedAt: 4, delivered: true, worktree: { path: join(dir, "gone"), branch: "b" } }));
+  createJob(record("oldmcp", { source: "mcp", status: "done", startedAt: 5, endedAt: 5 }));
+  createJob(record("slow", { status: "done", startedAt: 6, endedAt: 100 }));
+  for (let i = 0; i < 5; i++) createJob(record(`f${i}`, { status: "failed", startedAt: 10 + i, endedAt: 10 + i }));
+  for (const id of ["slow", "f0", "f1", "f2", "f3", "f4"]) claimDelivery(id);
+
+  const { listed, omitted } = statusJobs(listJobs());
+  assert.deepEqual(listed.map((job) => job.id), ["active", "unread", "tree", "slow", "f1", "f2", "f3", "f4"], "slow started early but finished last");
+  assert.equal(omitted, 3); // treegone, oldmcp, f0
+  assert.deepEqual(statusJobs([]), { listed: [], omitted: 0 });
 });
