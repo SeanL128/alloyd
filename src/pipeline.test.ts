@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { capOutput, carryForward, executeDispatch, extractFileChanges, extractFinalMessage, extractVendorError, formatCheck, prepareDispatch, rollResets, runDispatch, runVerify, type DispatchOptions } from "./pipeline.ts";
+import { capOutput, carryForward, countShellCommands, executeDispatch, extractFileChanges, extractFinalMessage, extractVendorError, formatCheck, prepareDispatch, rollResets, runDispatch, runVerify, type DispatchOptions } from "./pipeline.ts";
 import type { VendorUsage } from "./usage.ts";
 
 // Every test runs against a fixture config and a temp ALLOYD_HOME, so nothing
@@ -286,6 +286,12 @@ test("extractFinalMessage falls back to non-JSON output", () => {
 
 test("extractFinalMessage falls back when Claude result is not a string", () => {
   assert.equal(extractFinalMessage("claude", '{"result":42}'), '{"result":42}');
+});
+
+test("countShellCommands counts each command once, finished or cut off", () => {
+  const event = (type: string, id: string, item = "command_execution"): string => JSON.stringify({ type, item: { id, type: item } });
+  assert.equal(countShellCommands([event("item.started", "1"), event("item.completed", "1"), event("item.started", "2"), event("item.started", "3", "reasoning")].join("\n")), 2);
+  assert.equal(countShellCommands("garbage"), 0);
 });
 
 test("extractFileChanges collects file_change paths only", () => {

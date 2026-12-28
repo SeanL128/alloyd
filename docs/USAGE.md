@@ -72,17 +72,23 @@ after Codex finishes.
 A routed call shows a Codex badge on its row, and a Codex meter row sits above
 the prompt. When the job finishes, a notice names the job, its route, the
 Verify exit code and the report path; read the report and treat it as a lead.
-A Codex failure that left no edits is re-run on Claude unless Claude usage is
+A Codex failure that reported no edits (and, for a `grunt`, ran no shell command
+and left the working tree unchanged) is re-run on Claude unless Claude usage is
 unknown or at `holdPercent`; a failure that left edits is reported with its
-diff and never re-run. Calls that ask for `isolation: "worktree"` run in their
-own git worktree.
+diff and never re-run. A job more than a day old is never re-run either. Calls
+that ask for `isolation: "worktree"` run in their own git worktree.
 
 Job files live under `~/.claude/alloyd/` (`jobs/`, `reports/`, `logs/`,
 `history/`, `worktrees/`). When the MCP server starts, it moves job records and
 their briefs older than 24 hours to `history/`, and removes a worktree only when
-it holds no edits (a job whose worktree has edits keeps all its files). `status` and `dispatch_result` read only `jobs/`, so open the
-files in `history/` directly. Records, briefs and reports are deleted after 30
-days, raw logs after 7.
+it holds no edits and no gitignored files. Otherwise the job keeps all its files
+until you remove the worktree. Copy out what you want first, then run
+`git -C <repo> worktree remove --force <path>` and
+`git -C <repo> branch -D alloyd/<job id>`: both delete unmerged work for good.
+`git -C <path> worktree list` shows the repo on its first line.
+`status` and `dispatch_result` read only `jobs/`, so open the files in
+`history/` directly. Records, briefs and reports are deleted after 30 days, raw
+logs after 7.
 
 ## alloyd setup
 

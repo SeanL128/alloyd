@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildArgv, resolveRoute, settings, substitute } from "./config.js";
-import { activeJobs, alloydHome, createJob, isCancelled, isDelivered, listJobs, readJob, releaseSlot, removeWorktree, reserveSlot, updateJob, newJobId, recordStart, UNCONFIRMED } from "./jobs.js";
+import { DAY_MS, activeJobs, alloydHome, createJob, isCancelled, isDelivered, listJobs, readJob, releaseSlot, removeWorktree, reserveSlot, updateJob, newJobId, recordStart, UNCONFIRMED } from "./jobs.js";
 import { capOutput, countShellCommands, executeDispatch, exitText, extractFileChanges, git, loadConfig, readUsageNow, runVerify, snapshotTree } from "./pipeline.js";
 import { buildGroundingPack } from "./grounding.js";
 import { verifyVendor } from "./preflight.js";
@@ -127,7 +127,7 @@ export function launchAgentJob(call, opts = {}) {
     // is marked delivered and no notice follows for it. A worktree made for it goes.
     const refuse = (why) => {
         if (worktree)
-            removeWorktree(worktree);
+            removeWorktree(worktree, true);
         releaseSlot(id);
         try {
             updateJob(id, { status: "failed", endedAt: Date.now(), error: why, delivered: true });
@@ -198,7 +198,7 @@ export function launchAgentJob(call, opts = {}) {
         // runner's check (after its own write) or its pid.
         if (isCancelled(id)) {
             if (worktree)
-                removeWorktree(worktree);
+                removeWorktree(worktree, true);
             releaseSlot(id);
             updateJob(id, { status: "cancelled", endedAt: Date.now(), error: "cancelled during launch" });
             return { stay: "the launch was cancelled" };
@@ -458,6 +458,10 @@ export function deliverableJobs(session, opts = {}) {
         // instant before writeJob flips it, or the cancel arrived as it failed.
         if (r.status === "failed" && r.fallbackOk && isCancelled(r.id))
             item.noFallback = "a cancel arrived as it finished";
+        // A job whose worktree was kept outlives the sweep: a session resumed days
+        // later gets the notice, but must not start the old work again.
+        else if (r.status === "failed" && r.fallbackOk && Date.now() - r.startedAt > DAY_MS)
+            item.noFallback = "the job is more than a day old";
         else if (r.status === "failed" && r.fallbackOk && r.specFile) {
             try {
                 const spec = JSON.parse(readFileSync(r.specFile, "utf8"));

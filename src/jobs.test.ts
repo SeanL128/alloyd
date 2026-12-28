@@ -272,18 +272,25 @@ test("sweepJobs removes old artefacts, keeps a young job's, and removes only cle
   const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
   git(repo, "init", "-q");
   writeFileSync(join(repo, "f"), "1");
-  git(repo, "add", "f");
+  writeFileSync(join(repo, ".gitignore"), ".env.local\n");
+  git(repo, "add", ".");
   git(repo, "commit", "-qm", "c");
-  for (const id of ["clean", "dirty"]) {
+  git(repo, "config", "status.showUntrackedFiles", "no"); // must not hide a new file from the check
+  for (const id of ["clean", "dirty", "ignored", "untracked"]) {
     const path = join(dir, "worktrees", id);
     git(repo, "worktree", "add", "-q", "-b", `alloyd/${id}`, path, "HEAD");
     createJob(record(id, { status: "done", startedAt: Date.now() - day, worktree: { path, branch: `alloyd/${id}`, repo } }));
   }
   writeFileSync(join(dir, "worktrees", "dirty", "f"), "codex edit");
+  writeFileSync(join(dir, "worktrees", "ignored", ".env.local"), "secret");
+  writeFileSync(join(dir, "worktrees", "untracked", "new.txt"), "new");
 
   assert.deepEqual(sweepJobs().sort(), ["clean"]);
   assert.ok(readJob("dirty"), "a worktree holding edits keeps its record, so status still points at it");
   assert.equal(existsSync(join(dir, "worktrees", "clean")), false);
+  assert.ok(readJob("ignored"));
+  assert.equal(existsSync(join(dir, "worktrees", "ignored", ".env.local")), true, "git calls this clean; the ignored file is still work");
+  assert.equal(existsSync(join(dir, "worktrees", "untracked", "new.txt")), true);
   assert.equal(git(repo, "branch", "--list", "alloyd/clean").stdout.trim(), "");
   assert.equal(existsSync(join(dir, "worktrees", "dirty", "f")), true, "a worktree holding edits is kept");
   assert.equal(existsSync(join(dir, "logs", "young.log")), true);

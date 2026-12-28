@@ -29,6 +29,10 @@ process.stdin.on("data", (d) => (input += d)).on("end", () => {
     console.log(JSON.stringify({ type: "turn.failed", error: { message: "flagged for risk" } }));
     process.exit(3);
   }
+  else if (process.argv[2] === "shell-cut") {
+    console.log(JSON.stringify({ type: "item.started", item: { id: "item_1", type: "command_execution", status: "in_progress" } }));
+    process.exitCode = 3;
+  }
   else if (process.argv[2] === "long" || process.argv[2] === "huge") {
     const pad = "x".repeat(process.argv[2] === "long" ? 10_000 : 20_000);
     console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "START" + pad + "MIDDLE" + pad + "END" } }));
@@ -51,7 +55,7 @@ process.env.ALLOYD_NO_GROUNDING = "1";
 
 const { deliverableJobs, runAgentJob } = await import("./agent-job.ts");
 const { snapshotTree } = await import("./pipeline.ts");
-const { cancelJob, createJob, isAlive, listJobs, readJob, reserveSlot } = await import("./jobs.ts");
+const { cancelJob, createJob, isAlive, listJobs, readJob, reserveSlot, updateJob } = await import("./jobs.ts");
 
 after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -172,6 +176,25 @@ test("a failure after shell commands is not re-run on Claude, and the report cou
   assert.match(String(record?.noFallback), /ran 1 shell command/);
   assert.match(readFileSync(record!.reportFile!, "utf8"), /0 file\(s\) patched · 1 shell command\(s\)/);
   assert.equal(deliverableJobs("s-sh", { holdPercent: 95 }).deliver[0]?.fallback, undefined);
+});
+
+test("a failed job more than a day old is delivered but not re-run", async () => {
+  const id = `${Date.now().toString(36)}-od`;
+  setup(id, "fail", "s-od", repo);
+  await runAgentJob(id);
+  assert.ok(deliverableJobs("s-od", { holdPercent: 95 }).deliver[0]?.fallback, "fresh: re-run");
+  updateJob(id, { startedAt: Date.now() - 25 * 3600_000 });
+  const [item] = deliverableJobs("s-od", { holdPercent: 95 }).deliver;
+  assert.equal(item?.fallback, undefined);
+  assert.match(String(item?.noFallback), /more than a day old/);
+});
+
+test("a failure in the middle of a shell command is not re-run on Claude", async () => {
+  const id = `${Date.now().toString(36)}-sc`;
+  setup(id, "shell-cut", "s-sc", repo);
+  await runAgentJob(id);
+  assert.equal(readJob(id)?.fallbackOk, false);
+  assert.equal(deliverableJobs("s-sc", { holdPercent: 95 }).deliver[0]?.fallback, undefined);
 });
 
 test("a read-only failure falls back to Claude whatever it ran, and the report names the vendor's error", async () => {

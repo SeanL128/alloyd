@@ -61,7 +61,8 @@ writes a plain-text report. A watcher on `$.clock` polls this session's job
 records and delivers each finished job as a notice built only from alloyd's own
 strings (ids, route, exit code, counts, the report path), so no Codex-authored
 text enters a user turn; Claude reads the report as a tool result. A Codex
-failure that left no edits re-runs the call on Claude via `$.agent.spawn`,
+failure that reported no edits (from a writing role, also no shell command,
+finished or cut off, and an unchanged tree) re-runs the call on Claude via `$.agent.spawn`,
 unless the Claude meter is unknown or at `holdPercent`; a failure that left
 edits is reported with the diff and never re-run.
 
@@ -75,11 +76,13 @@ period ends it). The hook picks the job id, so a launch it gives up on (Esc, or
 the launcher failing) is cancelled. `dispatch_cancel` kills the group. The MCP
 server cancels its own background jobs when it exits. At start it sweeps:
 records older than 24 h move to `history/` with their specs, and their worktrees
-go when clean (git keeps a worktree with edits, whose record and files then stay
-where they are, and a branch with unmerged commits). The move is a rename, so when
-several servers sweep at once only one archives a job. Nothing live reads `history/`, so a
-resumed session can't deliver or re-run an old job. History and reports are kept
-30 days, raw logs 7.
+go when clean. A worktree with edits or gitignored files stays, with its record
+and files where they are; a branch with unmerged commits stays too. The move is
+a rename, so when several servers sweep at once only one archives a job. Nothing
+live reads `history/`, so a resumed session can't deliver or re-run an archived
+job. A job kept in `jobs/` with its worktree can still deliver its notice, but no
+job more than a day old is re-run.
+History and reports are kept 30 days, raw logs 7.
 
 The module also draws a Codex badge on routed Agent rows (`ui.render ToolUse`)
 and a Codex meter row above the prompt (`ui.render AbovePrompt`, from a

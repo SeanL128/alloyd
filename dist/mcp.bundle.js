@@ -31223,9 +31223,13 @@ function cancelJob(id) {
   if (record2.status === "cancelled") return record2;
   return updateJob(id, { status: "cancelled", endedAt: Date.now(), error: record2.error ?? "cancelled" });
 }
-function removeWorktree(worktree) {
+function removeWorktree(worktree, unused = false) {
   if (!existsSync(worktree.path)) return true;
   const repo = worktree.repo ?? worktree.path;
+  if (!unused) {
+    const status = spawnSync("git", ["-C", worktree.path, "status", "--porcelain", "--ignored", "--untracked-files=normal"], { encoding: "utf8" });
+    if (status.status !== 0 || status.stdout.trim() !== "") return false;
+  }
   if (spawnSync("git", ["-C", repo, "worktree", "remove", worktree.path]).status !== 0) return false;
   spawnSync("git", ["-C", repo, "branch", "-d", worktree.branch]);
   return true;

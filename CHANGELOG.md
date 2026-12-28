@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.8] - 2026-12-27
+
+### Fixed
+- A `grunt` that fails in the middle of a shell command is no longer re-run on Claude. Only finished commands were counted, so a command cut off by a timeout or crash looked like no command at all, and its edits could be made twice.
+- Cleanup keeps an isolated worktree that holds gitignored files, such as `.env.local`. Git counts such a worktree as clean, so it was removed with those files. A worktree with installed dependencies or build output now also stays until you remove it.
+- A failed job more than a day old is never re-run on Claude. If its worktree was kept, resuming the session still delivers the notice.
+
 ## [0.3.7] - 2026-12-27
 
 ### Changed

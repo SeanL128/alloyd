@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildArgv, resolveRoute, settings, substitute, type Route, type RouterConfig } from "./config.ts";
-import { activeJobs, alloydHome, createJob, isCancelled, isDelivered, listJobs, readJob, releaseSlot, removeWorktree, reserveSlot, updateJob, newJobId, recordStart, UNCONFIRMED, type JobRecord } from "./jobs.ts";
+import { DAY_MS, activeJobs, alloydHome, createJob, isCancelled, isDelivered, listJobs, readJob, releaseSlot, removeWorktree, reserveSlot, updateJob, newJobId, recordStart, UNCONFIRMED, type JobRecord } from "./jobs.ts";
 import { capOutput, countShellCommands, executeDispatch, exitText, extractFileChanges, git, loadConfig, readUsageNow, runVerify, snapshotTree, type Usage } from "./pipeline.ts";
 import { buildGroundingPack } from "./grounding.ts";
 import { verifyVendor } from "./preflight.ts";
@@ -143,7 +143,7 @@ export function launchAgentJob(call: AgentCall, opts: { dryRun?: boolean; usage?
   // A refusal after the record exists: the call stays on Claude, so the record
   // is marked delivered and no notice follows for it. A worktree made for it goes.
   const refuse = (why: string): LaunchResult => {
-    if (worktree) removeWorktree(worktree);
+    if (worktree) removeWorktree(worktree, true);
     releaseSlot(id);
     try {
       updateJob(id, { status: "failed", endedAt: Date.now(), error: why, delivered: true });
@@ -214,7 +214,7 @@ export function launchAgentJob(call: AgentCall, opts: { dryRun?: boolean; usage?
     // checked after the write: start nothing. One that comes later finds the
     // runner's check (after its own write) or its pid.
     if (isCancelled(id)) {
-      if (worktree) removeWorktree(worktree);
+      if (worktree) removeWorktree(worktree, true);
       releaseSlot(id);
       updateJob(id, { status: "cancelled", endedAt: Date.now(), error: "cancelled during launch" });
       return { stay: "the launch was cancelled" };
@@ -507,6 +507,9 @@ export function deliverableJobs(session: string, opts: { usage?: Usage; holdPerc
     // Never re-run a job a cancel reached: a reader can catch "failed" in the
     // instant before writeJob flips it, or the cancel arrived as it failed.
     if (r.status === "failed" && r.fallbackOk && isCancelled(r.id)) item.noFallback = "a cancel arrived as it finished";
+    // A job whose worktree was kept outlives the sweep: a session resumed days
+    // later gets the notice, but must not start the old work again.
+    else if (r.status === "failed" && r.fallbackOk && Date.now() - r.startedAt > DAY_MS) item.noFallback = "the job is more than a day old";
     else if (r.status === "failed" && r.fallbackOk && r.specFile) {
       try {
         const spec = JSON.parse(readFileSync(r.specFile, "utf8")) as Spec;

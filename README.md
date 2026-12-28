@@ -7,7 +7,7 @@
 
 **A local router that spreads one coding workload across your own Claude and ChatGPT subscriptions, while each provider continues to meter and enforce its own limits.**
 
-![version](https://img.shields.io/badge/version-0.3.7-blue?style=flat-square) ![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-d97757?style=flat-square) ![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
+![version](https://img.shields.io/badge/version-0.3.8-blue?style=flat-square) ![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-d97757?style=flat-square) ![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
 
 [Learn more →](https://seanlindsay.dev/alloyd) · [Install](#quick-start) · [Roadmap](#roadmap)
 
@@ -19,7 +19,7 @@ I built Alloy'd because I pay for two AI subscriptions, Claude and ChatGPT, and 
 
 ## Features
 
-- **Subagent interception**: in Claude Code, the model delegates to its usual `grunt` and `reviewer` subagents, and alloyd sends those calls to Codex while Codex is under 80% of its limits (a `grunt` also needs Codex to have more headroom than Claude), re-running the brief's `Verify:` command itself and re-running a failed call on Claude when Codex reported no edits (and, for a `grunt`, no completed shell command).
+- **Subagent interception**: in Claude Code, the model delegates to its usual `grunt` and `reviewer` subagents, and alloyd sends those calls to Codex while Codex is under 80% of its limits (a `grunt` also needs Codex to have more headroom than Claude), re-running the brief's `Verify:` command itself and re-running a failed call on Claude when Codex reported no edits (and, for a `grunt`, no shell command and an unchanged working tree).
 - **Usage-aware routing**: reads both providers' live usage meters (Claude's from every session, desktop and web app included) and sends each work unit to whichever subscription has more headroom, falling back to a static role split when live data is missing.
 - **Cross-vendor failover bands**: every role's model belongs to an equivalence band (frontier, value, light, cheap), so failing over to the other vendor substitutes an equal-caliber model rather than a random one.
 - **Official interfaces only**: dispatches through `claude -p` and `codex exec` in your real environment, refuses to run if either CLI is missing or would fall back to API-key billing, and blocks direct shell-outs to either with a hook on each side.

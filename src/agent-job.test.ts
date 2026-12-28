@@ -159,3 +159,39 @@ test("a refusal after the record exists frees the slot and leaves nothing to del
     assert.equal(existsSync(join(root, "home", "slots", "0")), false);
   });
 });
+
+test("a failed or cancelled launch removes its worktree, even with ignored files a checkout hook made", (t) => {
+  if (!verifyVendor("codex").ok) return t.skip("codex not installed here");
+  withLaunchHome((root, repo) => {
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
+    writeFileSync(join(repo, ".gitignore"), ".env.local\n");
+    git("add", ".");
+    git("commit", "-qm", "c");
+    const hooks = join(root, "hooks");
+    mkdirSync(hooks);
+    writeFileSync(join(hooks, "post-checkout"), "#!/bin/sh\necho x > .env.local\n", { mode: 0o755 });
+    git("config", "core.hooksPath", hooks);
+    const id = "mxf0at5g-wt0002";
+    const path = join(root, "home", "worktrees", id);
+    const out = launchAgentJob(
+      { id, subagentType: "grunt", prompt: "Do it.\nVerify: true", cwd: repo, session: "s1", isolation: "worktree" },
+      { usage: usage(70, 9), spawnRunner: () => {
+        assert.equal(existsSync(join(path, ".env.local")), true, "the hook ran");
+        throw new Error("no runner");
+      } },
+    );
+    assert.deepEqual(out, { stay: "launch failed: no runner" });
+    assert.equal(existsSync(path), false);
+
+    // The same hook, with a cancel that lands while the worktree is being made.
+    const cancelled = "mxf0at5g-wt0003";
+    const marker = join(root, "home", "jobs", `${cancelled}.cancel`);
+    writeFileSync(join(hooks, "post-checkout"), `#!/bin/sh\necho x > .env.local\ntouch "${marker}"\n`, { mode: 0o755 });
+    const second = launchAgentJob(
+      { id: cancelled, subagentType: "grunt", prompt: "Do it.\nVerify: true", cwd: repo, session: "s1", isolation: "worktree" },
+      { usage: usage(70, 9), spawnRunner: () => assert.fail("no runner after a cancel") },
+    );
+    assert.deepEqual(second, { stay: "the launch was cancelled" });
+    assert.equal(existsSync(join(root, "home", "worktrees", cancelled)), false);
+  });
+});

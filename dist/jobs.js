@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-const DAY_MS = 24 * 60 * 60 * 1000;
+export const DAY_MS = 24 * 60 * 60 * 1000;
 const LOG_DAYS = 7; // raw logs are nearly all of the disk use
 const HISTORY_DAYS = 30; // archived records and specs, and reports
 export function alloydHome() {
@@ -241,12 +241,20 @@ export function cancelJob(id) {
     return updateJob(id, { status: "cancelled", endedAt: Date.now(), error: record.error ?? "cancelled" });
 }
 // No --force and `branch -d`, not -D: git keeps a worktree that holds edits and
-// a branch with unmerged commits, so cleanup never throws work away.
+// a branch with unmerged commits, so cleanup never throws work away. Git calls
+// a worktree clean when it holds only ignored files (.env.local), so those are
+// checked for here. If git can't say, the worktree stays. `unused` skips that
+// check: before a launch, ignored files can only come from a checkout hook.
 // True when the worktree is gone (removed now, or already).
-export function removeWorktree(worktree) {
+export function removeWorktree(worktree, unused = false) {
     if (!existsSync(worktree.path))
         return true;
     const repo = worktree.repo ?? worktree.path; // older records: git finds the main repo from inside
+    if (!unused) {
+        const status = spawnSync("git", ["-C", worktree.path, "status", "--porcelain", "--ignored", "--untracked-files=normal"], { encoding: "utf8" });
+        if (status.status !== 0 || status.stdout.trim() !== "")
+            return false;
+    }
     if (spawnSync("git", ["-C", repo, "worktree", "remove", worktree.path]).status !== 0)
         return false;
     spawnSync("git", ["-C", repo, "branch", "-d", worktree.branch]);

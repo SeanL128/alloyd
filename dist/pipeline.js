@@ -288,8 +288,11 @@ export function extractVendorError(vendor, text) {
 }
 // Shell commands can edit files that leave no file_change event (and, under
 // workspace-write, outside the repo in /tmp or $TMPDIR, where no snapshot sees them).
+// A command cut off by a timeout or crash has only its item.started event, so
+// both count, once per item id.
 export function countShellCommands(text) {
-    return codexEvents(text).filter((event) => event.type === "item.completed" && event.item?.type === "command_execution").length;
+    const commands = codexEvents(text).filter((event) => (event.type === "item.started" || event.type === "item.completed") && event.item?.type === "command_execution");
+    return new Set(commands.map((event) => event.item.id ?? event)).size;
 }
 export function git(cwd, args, env) {
     const result = spawnSync("git", args, { cwd, encoding: "utf8", env: env ? { ...process.env, ...env } : process.env, maxBuffer: 64 * 1024 * 1024 });
