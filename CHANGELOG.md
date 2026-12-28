@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.11] - 2026-12-27
+
+### Fixed
+- When a role's vendor is at 80% or more and the other vendor's usage is unknown, the routing reason no longer says "preferred vendor has headroom". It says the other vendor's usage is unknown and adds a warning. The route is unchanged.
+- An accented letter, emoji or other multi-byte character in a delegate's output is no longer garbled when it arrives split across two chunks.
+- The README said each work unit goes to whichever subscription has more headroom. It now says when the router actually switches vendors.
+
 ## [0.3.10] - 2026-12-27
 
 ### Changed

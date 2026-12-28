@@ -28,7 +28,15 @@ function selectByHeadroom(config, role, usage) {
     const otherVendor = route.vendor === "claude" ? "codex" : "claude";
     const other = usage[otherVendor];
     const preferredUsed = maxUsed(preferred);
-    if (preferredUsed >= HOT_PERCENT && known(other)) {
+    if (preferredUsed >= HOT_PERCENT && !known(other)) {
+        return {
+            route,
+            reason: `${route.vendor} hot but ${otherVendor} usage unknown — staying`,
+            warn: `${route.vendor} ${Math.round(preferredUsed)}% and ${otherVendor} usage unknown — staying on configured vendor`,
+            substituted: false,
+        };
+    }
+    if (preferredUsed >= HOT_PERCENT) {
         const otherUsed = maxUsed(other);
         if (otherUsed < preferredUsed) {
             try {

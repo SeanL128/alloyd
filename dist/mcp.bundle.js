@@ -31638,7 +31638,15 @@ function selectByHeadroom(config2, role, usage) {
   const otherVendor = route.vendor === "claude" ? "codex" : "claude";
   const other = usage[otherVendor];
   const preferredUsed = maxUsed(preferred);
-  if (preferredUsed >= HOT_PERCENT2 && known(other)) {
+  if (preferredUsed >= HOT_PERCENT2 && !known(other)) {
+    return {
+      route,
+      reason: `${route.vendor} hot but ${otherVendor} usage unknown \u2014 staying`,
+      warn: `${route.vendor} ${Math.round(preferredUsed)}% and ${otherVendor} usage unknown \u2014 staying on configured vendor`,
+      substituted: false
+    };
+  }
+  if (preferredUsed >= HOT_PERCENT2) {
     const otherUsed = maxUsed(other);
     if (otherUsed < preferredUsed) {
       try {
@@ -31893,11 +31901,13 @@ function defaultExec(argv, options) {
       }
       fail(new Error(`dispatch timed out after ${options.timeout}ms`));
     }, options.timeout);
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
-      stdout += String(chunk);
+      stdout += chunk;
     });
     child.stderr.on("data", (chunk) => {
-      stderr += String(chunk);
+      stderr += chunk;
     });
     child.once("error", fail);
     child.once("close", (code) => {

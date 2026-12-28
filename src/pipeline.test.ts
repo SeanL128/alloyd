@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { capOutput, carryForward, countShellCommands, executeDispatch, extractFileChanges, extractFinalMessage, extractVendorError, formatCheck, prepareDispatch, rollResets, runDispatch, runVerify, type DispatchOptions } from "./pipeline.ts";
+import { capOutput, carryForward, countShellCommands, defaultExec, executeDispatch, extractFileChanges, extractFinalMessage, extractVendorError, formatCheck, prepareDispatch, rollResets, runDispatch, runVerify, type DispatchOptions } from "./pipeline.ts";
 import type { VendorUsage } from "./usage.ts";
 
 // Every test runs against a fixture config and a temp ALLOYD_HOME, so nothing
@@ -597,4 +597,15 @@ test("parseBrief-level validation reaches the dispatch: a NUL in verify is refus
   const result = await runDispatch(opts({ brief: { ...BRIEF, verify: "true\u0000" }, exec: async () => ({ output: "x", exitCode: 0 }) }));
   assert.equal(result.ok, false);
   assert.match(result.error ?? "", /verify/);
+});
+
+test("defaultExec keeps a character split across two output chunks", async () => {
+  const script = `
+    const bytes = Buffer.from("é");
+    for (const stream of [process.stdout, process.stderr]) stream.write(bytes.subarray(0, 1));
+    setTimeout(() => { for (const stream of [process.stdout, process.stderr]) stream.write(bytes.subarray(1)); }, 200);
+  `;
+  const result = await defaultExec([process.execPath, "-e", script], { cwd: process.cwd(), env: process.env, input: "", timeout: 10_000, route: { role: "builder", vendor: "codex", model: "m", effort: "low" }, reason: "" });
+  assert.equal(result.stdout, "é");
+  assert.equal(result.output, "éé");
 });

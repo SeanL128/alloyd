@@ -48,10 +48,11 @@ const staticCases: Array<{
     reason: "usage unknown → static policy",
   },
   {
-    name: "uses static policy when a hot preferred vendor has no known alternative",
+    name: "stays with a warning when the preferred vendor is hot and the other is unknown",
     claude: usage("claude"),
     codex: usage("codex", 91),
-    reason: "preferred vendor has headroom",
+    reason: "codex hot but claude usage unknown — staying",
+    warn: /codex 91%.*claude usage unknown/i,
   },
   {
     name: "stays on the configured vendor when both vendors are hot",

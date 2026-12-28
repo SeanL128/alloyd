@@ -214,11 +214,13 @@ export function defaultExec(argv: string[], options: DispatchExecOptions): Promi
       fail(new Error(`dispatch timed out after ${options.timeout}ms`));
     }, options.timeout);
 
-    child.stdout.on("data", (chunk: Buffer | string) => {
-      stdout += String(chunk);
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      stdout += chunk;
     });
-    child.stderr.on("data", (chunk: Buffer | string) => {
-      stderr += String(chunk);
+    child.stderr.on("data", (chunk: string) => {
+      stderr += chunk;
     });
     child.once("error", fail);
     child.once("close", (code) => {
