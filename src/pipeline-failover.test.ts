@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -21,7 +21,7 @@ process.env.ALLOYD_HOME = join(dir, "home");
 
 // This file has its own node --test process, so these module-level env overrides
 // are set before pipeline.ts is imported and cannot race static imports elsewhere.
-const { readUsageNow, runDispatch } = await import("./pipeline.ts");
+const { readUsage, readUsageNow, runDispatch } = await import("./pipeline.ts");
 
 const BRIEF = {
   goal: "Ship failover coverage",
@@ -131,5 +131,71 @@ test("the newest Codex reading wins over the newest file, and an expired one rea
     assert.equal(codex.stale, false);
   } finally {
     rmSync(older);
+  }
+});
+
+test("a Codex refusal in another session file routes Codex work to Claude", async () => {
+  writeUsage(20, 66);
+  const refused = join(dir, "sessions", "2026", "07", "15", "rollout-refused.jsonl");
+  const timestamp = new Date(Date.now() + 1000).toISOString();
+  writeFileSync(refused, [
+    { timestamp, payload: { rate_limits: { limit_id: "premium", primary: null, secondary: null } } },
+    { timestamp, payload: { type: "task_complete", error: { message: "You’ve hit your usage limit. Try again later.", codex_error_info: "usage_limit_exceeded" } } },
+  ].map((line) => JSON.stringify(line)).join("\n"));
+  try {
+    const usage = readUsageNow();
+    assert.deepEqual(usage.codex.windows.map((w) => w.usedPercent), [100]);
+    assert.ok(!usage.codex.stale); // unset on a fresh reading
+    const result = await runDispatch({ role: "builder", brief: BRIEF, dryRun: true, probe: false, driver: null, staleness: false, verify: () => ({ ok: true, reason: "" }) });
+    assert.equal(result.route?.vendor, "claude", result.reason);
+  } finally {
+    rmSync(refused, { force: true });
+  }
+});
+
+test("with no reading, the newest refusal blocks Codex, then it reads 0% without a probe", () => {
+  rmSync(rolloutFile, { force: true });
+  const ts = Math.floor(Date.now() / 1000);
+  const refuse = (name: string, at: number, message: string): string => {
+    const path = join(dir, "sessions", "2026", "07", "15", name);
+    writeFileSync(path, JSON.stringify({ timestamp: new Date(at * 1000).toISOString(), payload: { type: "task_complete", error: { message, codex_error_info: "usage_limit_exceeded" } } }));
+    utimesSync(path, at, at);
+    return path;
+  };
+  // The older refusal is read last (files go newest first) and must not win.
+  const files = [refuse("rollout-new.jsonl", ts, "Try again later."), refuse("rollout-old.jsonl", ts - 1800, "Try again later.")];
+  try {
+    assert.deepEqual(readUsageNow(ts + 10).codex.windows, [{ usedPercent: 100, resetsAt: ts + 3600 }]);
+    const after = readUsageNow(ts + 3601).codex;
+    assert.deepEqual([after.windows.map((w) => w.usedPercent), after.stale], [[0], false]);
+  } finally {
+    for (const file of files) rmSync(file, { force: true });
+  }
+});
+
+test("a probe that Codex refuses still updates the reading", async () => {
+  rmSync(rolloutFile, { force: true });
+  const bin = join(dir, "bin");
+  const home = join(dir, "user");
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(join(home, ".codex"), { recursive: true });
+  writeFileSync(join(home, ".codex", "auth.json"), "{}");
+  const refused = join(dir, "sessions", "2026", "07", "15", "rollout-probe.jsonl");
+  const line = JSON.stringify({ timestamp: new Date().toISOString(), payload: { type: "task_complete", error: { message: "Try again later.", codex_error_info: "usage_limit_exceeded" } } });
+  writeFileSync(join(bin, "codex"), `#!/bin/sh\necho '${line}' > "${refused}"\nexit 1\n`);
+  chmodSync(join(bin, "codex"), 0o755);
+  const saved = { PATH: process.env.PATH, HOME: process.env.HOME, OPENAI_API_KEY: process.env.OPENAI_API_KEY };
+  process.env.PATH = `${bin}:${saved.PATH}`;
+  process.env.HOME = home;
+  delete process.env.OPENAI_API_KEY;
+  try {
+    assert.equal(readUsageNow().codex.stale, true, "no reading before the probe");
+    assert.deepEqual((await readUsage({ probe: true })).codex.windows.map((w) => w.usedPercent), [100]);
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    rmSync(refused, { force: true });
   }
 });

@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   parseClaudeUsage,
+  applyRefusal,
+  parseCodexRefusal,
   parseCodexUsage,
   isStale,
   chooseDriver,
@@ -140,4 +142,42 @@ test("chooseDriver returns null driver when neither vendor has fresh data", () =
   const codex: VendorUsage = { vendor: "codex", windows: [], freshnessTs: 0, stale: true };
   const v = chooseDriver(claude, codex);
   assert.equal(v.driver, null);
+});
+
+const local = (text: string): number => Date.parse(text) / 1000;
+const refusedAt = (ts: number, message: string): string => JSON.stringify({ timestamp: new Date(ts * 1000).toISOString(), type: "event_msg", payload: { type: "task_complete", error: { message, codex_error_info: "usage_limit_exceeded" } } });
+
+test("parseCodexUsage skips a refused turn's empty reading and keeps the last real one", () => {
+  const reading = (timestamp: string, primary: unknown): string => JSON.stringify({ timestamp, payload: { rate_limits: { limit_id: primary ? "codex" : "premium", primary, secondary: null } } });
+  const u = parseCodexUsage([reading("2026-12-28T01:57:20Z", { used_percent: 99, resets_at: 1798435715 }), reading("2026-12-28T01:57:31Z", null)].join("\n"));
+  assert.deepEqual(u.windows, [{ usedPercent: 99, resetsAt: 1798435715 }]);
+  assert.equal(u.freshnessTs, Date.parse("2026-12-28T01:57:20Z") / 1000);
+  assert.equal(parseCodexUsage(reading("2026-12-28T01:57:31Z", null)).stale, true);
+});
+
+test("parseCodexRefusal reads both of Codex's reset formats, and only real refusals", () => {
+  const ts = local("Dec 27, 2026 8:57 PM");
+  assert.deepEqual(parseCodexRefusal(refusedAt(ts, "You\u2019ve hit your usage limit. Visit x or try again at Dec 28th, 2026 12:28 AM.")), { ts, until: local("Dec 28, 2026 12:28 AM") + 60 });
+  assert.deepEqual(parseCodexRefusal(refusedAt(ts, "You\u2019ve hit your usage limit. Try again at 11:05 PM.")), { ts, until: local("Dec 27, 2026 11:05 PM") + 60 });
+  for (const message of ["Try again later.", "Try again at 3:00 PM.", "Try again at Jan 30th, 2027 1:00 AM."]) {
+    assert.deepEqual(parseCodexRefusal(refusedAt(ts, message)), { ts, until: undefined }, message);
+  }
+  assert.equal(parseCodexRefusal('{"timestamp":"2026-12-28T01:57:31Z","payload":{"type":"message","text":"usage_limit_exceeded"}}'), undefined);
+  assert.equal(parseCodexRefusal("usage_limit_exceeded garbage"), undefined);
+  assert.equal(parseCodexRefusal(refusedAt(ts, "You\u2019ve hit your usage limit for GPT-X. Switch to another model now, or try again at 11:05 PM.")), undefined, "one model's limit is not the plan's");
+});
+
+test("applyRefusal reads Codex as full until the reset, and a newer reading wins", () => {
+  const ts = 1_000_000;
+  const seen = (primaryReset: number, freshnessTs = ts - 60) => ({ vendor: "codex" as const, windows: [{ usedPercent: 66, resetsAt: primaryReset }, { usedPercent: 10, resetsAt: ts + 500_000 }], freshnessTs });
+  const none = { vendor: "codex" as const, windows: [], freshnessTs: 0, stale: true };
+  const windows = (usage: Parameters<typeof applyRefusal>[0], until?: number, now = ts + 1) => applyRefusal(usage, { ts, until }, now).windows.map((w) => [w.usedPercent, w.resetsAt - ts]);
+  assert.deepEqual(windows(seen(ts + 9000), ts + 9030), [[100, 9000], [10, 500_000]], "the matching window is the full one");
+  assert.deepEqual(windows(seen(ts - 5), ts + 9000), [[66, -5], [10, 500_000], [100, 9000]], "spent by another device");
+  assert.deepEqual(windows(none, ts + 9000), [[100, 9000]]);
+  assert.deepEqual(applyRefusal(none, { ts, until: ts + 9000 }, ts + 1), { vendor: "codex", windows: [{ usedPercent: 100, resetsAt: ts + 9000 }], freshnessTs: ts });
+  assert.deepEqual(windows(seen(ts + 9000)), [[100, 9000], [10, 500_000]], "no time given: the next known reset");
+  assert.deepEqual(windows(seen(ts - 5)), [[66, -5], [10, 500_000], [100, 3600]], "a weekly reset days away never sets the block");
+  assert.deepEqual(windows(seen(ts - 5), undefined, ts + 3600), [[66, -5], [10, 500_000]], "over after an hour");
+  assert.deepEqual(windows(seen(ts + 9000, ts + 1), ts + 9030), [[66, 9000], [10, 500_000]], "a newer reading wins");
 });

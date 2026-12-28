@@ -11,7 +11,7 @@ import { selectRoute } from "./policy.ts";
 import { verifyVendor, type Preflight } from "./preflight.ts";
 import { probeVendor } from "./probe.ts";
 import { loadCodexModels, stalenessWarnings } from "./staleness.ts";
-import { isStale, parseClaudeUsage, parseCodexUsage, type Vendor, type VendorUsage } from "./usage.ts";
+import { applyRefusal, isStale, parseClaudeUsage, parseCodexRefusal, parseCodexUsage, type CodexRefusal, type Vendor, type VendorUsage } from "./usage.ts";
 
 const TTL_SECONDS = 10 * 60;
 export const DISPATCH_TIMEOUT_MS = 30 * 60 * 1000;
@@ -122,10 +122,15 @@ function readCodexRollouts(now: number): VendorUsage {
     // The newest reading, not the newest file: a busy older run can touch its
     // rollout after another run logged a later reading.
     let usage = unknown("codex");
+    let refusal: CodexRefusal | undefined;
     for (const path of recentCodexRollouts()) {
-      const reading = parseCodexUsage(readCodexRollout(path));
+      const text = readCodexRollout(path);
+      const refused = parseCodexRefusal(text);
+      if (refused && refused.ts > (refusal?.ts ?? 0)) refusal = refused;
+      const reading = parseCodexUsage(text);
       if (reading.windows.length > 0 && (usage.windows.length === 0 || reading.freshnessTs > usage.freshnessTs)) usage = reading;
     }
+    usage = applyRefusal(usage, refusal, now);
     if (usage.windows.length > 0 && isStale(usage.freshnessTs, now, TTL_SECONDS)) usage.stale = true;
     return usage;
   } catch {
@@ -145,7 +150,8 @@ export async function readUsage(opts: { probe: boolean; config?: RouterConfig })
   if (opts.probe && usage.codex.stale && verifyVendor("codex").ok) {
     const model = cheapModel(opts.config, "codex") ?? "gpt-6-luna";
     console.error(`probing codex with ${model} (no usable reading)…`);
-    if (await probeVendor("codex", model)) usage.codex = readCodex(Date.now() / 1000);
+    await probeVendor("codex", model);
+    usage.codex = readCodex(Date.now() / 1000); // after a failed probe too: a refusal is a reading
   }
   return usage;
 }

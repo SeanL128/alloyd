@@ -11,7 +11,7 @@ import { selectRoute } from "./policy.js";
 import { verifyVendor } from "./preflight.js";
 import { probeVendor } from "./probe.js";
 import { loadCodexModels, stalenessWarnings } from "./staleness.js";
-import { isStale, parseClaudeUsage, parseCodexUsage } from "./usage.js";
+import { applyRefusal, isStale, parseClaudeUsage, parseCodexRefusal, parseCodexUsage } from "./usage.js";
 const TTL_SECONDS = 10 * 60;
 export const DISPATCH_TIMEOUT_MS = 30 * 60 * 1000;
 const VERIFY_TIMEOUT_MS = 10 * 60 * 1000;
@@ -87,11 +87,17 @@ function readCodexRollouts(now) {
         // The newest reading, not the newest file: a busy older run can touch its
         // rollout after another run logged a later reading.
         let usage = unknown("codex");
+        let refusal;
         for (const path of recentCodexRollouts()) {
-            const reading = parseCodexUsage(readCodexRollout(path));
+            const text = readCodexRollout(path);
+            const refused = parseCodexRefusal(text);
+            if (refused && refused.ts > (refusal?.ts ?? 0))
+                refusal = refused;
+            const reading = parseCodexUsage(text);
             if (reading.windows.length > 0 && (usage.windows.length === 0 || reading.freshnessTs > usage.freshnessTs))
                 usage = reading;
         }
+        usage = applyRefusal(usage, refusal, now);
         if (usage.windows.length > 0 && isStale(usage.freshnessTs, now, TTL_SECONDS))
             usage.stale = true;
         return usage;
@@ -111,8 +117,8 @@ export async function readUsage(opts) {
     if (opts.probe && usage.codex.stale && verifyVendor("codex").ok) {
         const model = cheapModel(opts.config, "codex") ?? "gpt-6-luna";
         console.error(`probing codex with ${model} (no usable reading)…`);
-        if (await probeVendor("codex", model))
-            usage.codex = readCodex(Date.now() / 1000);
+        await probeVendor("codex", model);
+        usage.codex = readCodex(Date.now() / 1000); // after a failed probe too: a refusal is a reading
     }
     return usage;
 }

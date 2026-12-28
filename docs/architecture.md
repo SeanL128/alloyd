@@ -168,13 +168,18 @@ are the same job records the interception uses, so `status` lists both.
 - **ChatGPT/Codex side (Codex CLI 0.144.1+):** session rollout
   logs `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` carry first-party
   `rate_limits` (`primary.used_percent`, `window_minutes`, `resets_at`,
-  `plan_type`). Router parses the newest session file.
+  `plan_type`). Router takes the newest reading in the 20 most recently
+  changed files, skipping readings with no numbers (a refused turn ends with one).
+- **Codex refusal:** a turn refused with `usage_limit_exceeded` later than that
+  reading counts as 100% until the time in Codex's message, else the next known
+  reset within 5 hours, else for an hour. A newer reading ends it early. A limit on
+  one model is ignored.
 - **Staleness rule:** an old reading still counts until its tightest window
   resets (usage only rises within a window, so it is a lower bound), flagged
   `carried`; the writers write only on change, so a quiet session leaves an old
   timestamp on a current reading. A Codex window past its reset reads as 0%
-  until Codex runs again; Codex use on another machine is not seen, and a run
-  that hits the limit fails and falls back. A Claude reading whose window has
+  until Codex runs again; Codex use on another machine is not seen until
+  Codex refuses a run here. A Claude reading whose window has
   reset is unknown. **Codex unknown (no reading at all) → probe** (a no-op
   `codex exec` on the cheap band, async, rewrites its rollout log), then re-read.
   The interception watcher also probes every 10 min while Codex has no reading.

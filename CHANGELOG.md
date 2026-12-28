@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.9] - 2026-12-27
+
+### Fixed
+- alloyd no longer keeps sending work to Codex after Codex reaches its usage limit. A refused Codex run ends with a usage reading that has no numbers, and alloyd then ignored that whole session, including its last real reading. It could show 66% while Codex was full.
+- A usage-limit refusal now counts as 100% until the reset time Codex gives, even when another device spent the plan. A newer reading from a successful run ends that early. A limit on a single model does not count.
+
 ## [0.3.8] - 2026-12-27
 
 ### Fixed

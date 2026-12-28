@@ -31502,11 +31502,46 @@ function parseCodexUsage(jsonl) {
         windows.push({ usedPercent: w.used_percent, resetsAt: normalizeResetsAt(w.resets_at) });
       }
     }
+    if (windows.length === 0) continue;
     const t = rec.timestamp ? Date.parse(rec.timestamp) / 1e3 : 0;
     const freshnessTs = Number.isNaN(t) ? 0 : t;
     return { vendor: "codex", windows, freshnessTs };
   }
   return { vendor: "codex", windows: [], freshnessTs: 0, stale: true };
+}
+function parseCodexRefusal(jsonl) {
+  const lines = jsonl.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes("usage_limit_exceeded")) continue;
+    let rec;
+    try {
+      rec = JSON.parse(lines[i]);
+    } catch {
+      continue;
+    }
+    const error51 = rec?.payload?.error;
+    if (error51?.codex_error_info !== "usage_limit_exceeded" || /usage limit for /i.test(error51.message)) continue;
+    const ts = Date.parse(rec.timestamp) / 1e3;
+    if (Number.isNaN(ts)) continue;
+    return { ts, until: retryTime(String(error51.message ?? ""), ts) };
+  }
+  return void 0;
+}
+function retryTime(message, ts) {
+  const match = /try again at (?:([A-Z][a-z]{2} \d{1,2})(?:st|nd|rd|th), (\d{4}) )?(\d{1,2}:\d{2} [AP]M)/i.exec(message);
+  if (!match) return void 0;
+  const day = match[1] ? `${match[1]}, ${match[2]}` : new Date(ts * 1e3).toDateString();
+  const until = Date.parse(`${day} ${match[3]}`) / 1e3 + 60;
+  return until > ts && until < ts + 8 * 86400 ? until : void 0;
+}
+function applyRefusal(usage, refusal, now) {
+  if (!refusal || refusal.ts <= usage.freshnessTs) return usage;
+  const next = Math.min(...usage.windows.map((w) => w.resetsAt).filter((t) => t > refusal.ts && t <= refusal.ts + 5 * 3600));
+  const until = refusal.until ?? (Number.isFinite(next) ? next : refusal.ts + 3600);
+  if (now >= until && usage.windows.length > 0) return usage;
+  const same = usage.windows.findIndex((w) => Math.abs(w.resetsAt - until) <= 120);
+  const windows = same === -1 ? [...usage.windows, { usedPercent: 100, resetsAt: until }] : usage.windows.map((w, i) => i === same ? { ...w, usedPercent: 100 } : w);
+  return { vendor: usage.vendor, windows, freshnessTs: refusal.ts };
 }
 function isStale(ts, now, ttl) {
   return now - ts > ttl;
@@ -31774,10 +31809,15 @@ function readCodex(now) {
 function readCodexRollouts(now) {
   try {
     let usage = unknown2("codex");
+    let refusal;
     for (const path of recentCodexRollouts()) {
-      const reading = parseCodexUsage(readCodexRollout(path));
+      const text2 = readCodexRollout(path);
+      const refused = parseCodexRefusal(text2);
+      if (refused && refused.ts > (refusal?.ts ?? 0)) refusal = refused;
+      const reading = parseCodexUsage(text2);
       if (reading.windows.length > 0 && (usage.windows.length === 0 || reading.freshnessTs > usage.freshnessTs)) usage = reading;
     }
+    usage = applyRefusal(usage, refusal, now);
     if (usage.windows.length > 0 && isStale(usage.freshnessTs, now, TTL_SECONDS)) usage.stale = true;
     return usage;
   } catch {
@@ -31793,7 +31833,8 @@ async function readUsage(opts) {
   if (opts.probe && usage.codex.stale && verifyVendor("codex").ok) {
     const model = cheapModel(opts.config, "codex") ?? "gpt-6-luna";
     console.error(`probing codex with ${model} (no usable reading)\u2026`);
-    if (await probeVendor("codex", model)) usage.codex = readCodex(Date.now() / 1e3);
+    await probeVendor("codex", model);
+    usage.codex = readCodex(Date.now() / 1e3);
   }
   return usage;
 }

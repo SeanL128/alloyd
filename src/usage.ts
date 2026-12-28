@@ -53,11 +53,61 @@ export function parseCodexUsage(jsonl: string): VendorUsage {
         windows.push({ usedPercent: w.used_percent, resetsAt: normalizeResetsAt(w.resets_at) });
       }
     }
+    if (windows.length === 0) continue; // a refused turn ends with a reading that has no numbers
     const t = rec.timestamp ? Date.parse(rec.timestamp) / 1000 : 0;
     const freshnessTs = Number.isNaN(t) ? 0 : t;
     return { vendor: "codex", windows, freshnessTs };
   }
   return { vendor: "codex", windows: [], freshnessTs: 0, stale: true };
+}
+
+export type CodexRefusal = { ts: number; until?: number }; // epoch seconds
+
+// The newest turn Codex refused because the plan's usage limit was reached. A
+// limit on one model ("your usage limit for <model>") leaves the others usable.
+export function parseCodexRefusal(jsonl: string): CodexRefusal | undefined {
+  const lines = jsonl.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i]!.includes("usage_limit_exceeded")) continue;
+    let rec: any;
+    try {
+      rec = JSON.parse(lines[i]!);
+    } catch {
+      continue;
+    }
+    const error = rec?.payload?.error;
+    if (error?.codex_error_info !== "usage_limit_exceeded" || /usage limit for /i.test(error.message)) continue;
+    const ts = Date.parse(rec.timestamp) / 1000;
+    if (Number.isNaN(ts)) continue;
+    return { ts, until: retryTime(String(error.message ?? ""), ts) };
+  }
+  return undefined;
+}
+
+// Codex prints the reset in local time: "try again at 3:45 PM" on the same day,
+// else "try again at Dec 28th, 2026 12:28 AM".
+function retryTime(message: string, ts: number): number | undefined {
+  const match = /try again at (?:([A-Z][a-z]{2} \d{1,2})(?:st|nd|rd|th), (\d{4}) )?(\d{1,2}:\d{2} [AP]M)/i.exec(message);
+  if (!match) return undefined;
+  const day = match[1] ? `${match[1]}, ${match[2]}` : new Date(ts * 1000).toDateString();
+  const until = Date.parse(`${day} ${match[3]}`) / 1000 + 60; // the message drops the seconds
+  return until > ts && until < ts + 8 * 86400 ? until : undefined; // the longest window is a week
+}
+
+// A refusal newer than the last reading means Codex is full, whatever that
+// reading said: another device may have spent the plan. It ends at the time
+// Codex gave; without one, at the next known reset within 5 hours, else after
+// an hour. rollResets then reads the window as 0%.
+export function applyRefusal(usage: VendorUsage, refusal: CodexRefusal | undefined, now: number): VendorUsage {
+  if (!refusal || refusal.ts <= usage.freshnessTs) return usage;
+  const next = Math.min(...usage.windows.map((w) => w.resetsAt).filter((t) => t > refusal.ts && t <= refusal.ts + 5 * 3600));
+  const until = refusal.until ?? (Number.isFinite(next) ? next : refusal.ts + 3600);
+  if (now >= until && usage.windows.length > 0) return usage;
+  const same = usage.windows.findIndex((w) => Math.abs(w.resetsAt - until) <= 120);
+  const windows = same === -1
+    ? [...usage.windows, { usedPercent: 100, resetsAt: until }]
+    : usage.windows.map((w, i) => (i === same ? { ...w, usedPercent: 100 } : w));
+  return { vendor: usage.vendor, windows, freshnessTs: refusal.ts };
 }
 
 export function isStale(ts: number, now: number, ttl: number): boolean {
