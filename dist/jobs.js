@@ -1,13 +1,20 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 const DAY_MS = 24 * 60 * 60 * 1000;
+const LOG_DAYS = 7; // raw logs are nearly all of the disk use
+const HISTORY_DAYS = 30; // archived records and specs, and reports
 export function alloydHome() {
     return process.env.ALLOYD_HOME ?? join(homedir(), ".claude", "alloyd");
 }
 export function jobsDir() {
     return join(alloydHome(), "jobs");
+}
+// Finished jobs older than a day. Nothing live reads it, so a resumed session
+// can't deliver or re-run an old job.
+export function historyDir() {
+    return join(alloydHome(), "history");
 }
 function recordPath(id) {
     return join(jobsDir(), `${id}.json`);
@@ -245,29 +252,63 @@ export function removeWorktree(worktree) {
     spawnSync("git", ["-C", repo, "branch", "-d", worktree.branch]);
     return true;
 }
-// Records older than a day are deleted; one still running that long is killed
-// first (a 30-minute dispatch cap means it is stuck). Its worktree goes if it
-// is clean, and any file under jobs/, logs/, reports/ or tmp/ older than a day
-// goes unless a younger record owns it (file names start with the job id).
+// The rename is the claim: with several servers sweeping, one wins, and what it
+// moves is the latest record, never a stale copy. It throws when the record is
+// gone or can't move, and then nothing has changed.
+function archiveJob(id) {
+    const path = join(historyDir(), `${id}.json`);
+    const specFile = join(historyDir(), `${id}.spec.json`);
+    renameSync(recordPath(id), path);
+    try {
+        // By name, not record.specFile: a launcher that died early never set it.
+        if (existsSync(join(jobsDir(), `${id}.spec.json`)))
+            renameSync(join(jobsDir(), `${id}.spec.json`), specFile);
+        const record = JSON.parse(readFileSync(path, "utf8"));
+        if (existsSync(specFile)) {
+            const tmp = `${path}.${process.pid}.tmp`;
+            writeFileSync(tmp, JSON.stringify({ ...record, specFile }, null, 2));
+            renameSync(tmp, path);
+        }
+        // Both age from the job's start, so they expire together.
+        for (const file of [path, specFile])
+            if (existsSync(file))
+                utimesSync(file, record.startedAt / 1000, record.startedAt / 1000);
+    }
+    catch {
+        // Archived already; only the spec's path or the dates may be off.
+    }
+}
+// Records older than a day move to history/ with their spec; one still running
+// that long is killed first (a 30-minute dispatch cap means it is stuck). Its
+// worktree goes if it is clean. Then each folder drops files past its own age,
+// unless a record still in jobs/ owns them (file names start with the job id).
+// Returns the archived ids.
 export function sweepJobs(now = Date.now()) {
-    const removed = [];
+    const archived = [];
     const kept = new Set();
     for (const record of listJobs(now)) {
         if (now - record.startedAt < DAY_MS) {
             kept.add(record.id);
             continue;
         }
-        if (ACTIVE.includes(record.status))
-            cancelJob(record.id);
-        // A worktree that holds work keeps its record, so status still points at it.
-        if (record.worktree && !removeWorktree(record.worktree)) {
-            kept.add(record.id);
-            continue;
+        try {
+            mkdirSync(historyDir(), { recursive: true }); // before the worktree goes: a job that can't be archived keeps it
+            if (ACTIVE.includes(record.status))
+                cancelJob(record.id);
+            // A worktree that holds work keeps its record, so status still points at it.
+            if (record.worktree && !removeWorktree(record.worktree)) {
+                kept.add(record.id);
+                continue;
+            }
+            archiveJob(record.id);
+            archived.push(record.id);
         }
-        rmSync(recordPath(record.id), { force: true });
-        removed.push(record.id);
+        catch {
+            kept.add(record.id); // a full disk, or another server took it: leave its files
+        }
     }
-    for (const dir of [jobsDir(), ...["logs", "reports", "tmp"].map((name) => join(alloydHome(), name))]) {
+    for (const [name, days] of Object.entries({ jobs: 1, tmp: 1, logs: LOG_DAYS, reports: HISTORY_DAYS, history: HISTORY_DAYS })) {
+        const dir = join(alloydHome(), name);
         let names;
         try {
             names = readdirSync(dir);
@@ -275,12 +316,14 @@ export function sweepJobs(now = Date.now()) {
         catch {
             continue;
         }
-        for (const name of names) {
-            if (kept.has(name.split(".")[0] ?? ""))
+        for (const file of names) {
+            if (kept.has(file.split(".")[0] ?? ""))
                 continue;
-            const path = join(dir, name);
+            const path = join(dir, file);
             try {
-                if (now - statSync(path).mtimeMs > DAY_MS)
+                // A brief left in jobs/ may be one another sweep is about to move.
+                const limit = file.endsWith(".spec.json") ? HISTORY_DAYS : days;
+                if (now - statSync(path).mtimeMs > limit * DAY_MS)
                     rmSync(path, { force: true });
             }
             catch {
@@ -288,7 +331,7 @@ export function sweepJobs(now = Date.now()) {
             }
         }
     }
-    return removed;
+    return archived;
 }
 // Codex cap (maxCodexJobs): slot files slots/0..cap-1, each taken by exclusive
 // create and holding the job id. A slot whose job is no longer active is

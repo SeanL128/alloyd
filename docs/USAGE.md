@@ -78,8 +78,11 @@ diff and never re-run. Calls that ask for `isolation: "worktree"` run in their
 own git worktree.
 
 Job files live under `~/.claude/alloyd/` (`jobs/`, `reports/`, `logs/`,
-`worktrees/`). When the MCP server starts, it removes job records older than 24 hours, and removes
-a worktree only when it holds no edits.
+`history/`, `worktrees/`). When the MCP server starts, it moves job records and
+their briefs older than 24 hours to `history/`, and removes a worktree only when
+it holds no edits (a job whose worktree has edits keeps all its files). `status` and `dispatch_result` read only `jobs/`, so open the
+files in `history/` directly. Records, briefs and reports are deleted after 30
+days, raw logs after 7.
 
 ## alloyd setup
 

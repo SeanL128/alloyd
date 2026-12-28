@@ -1,10 +1,10 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { UNCONFIRMED, activeJobs, cancelJob, claimDelivery, createJob, isAlive, isCancelled, isDelivered, jobsDir, listJobs, processStart, readJob, releaseSlot, reserveSlot, settle, sweepJobs, updateJob, writeJob, type JobRecord } from "./jobs.ts";
+import { UNCONFIRMED, activeJobs, cancelJob, claimDelivery, createJob, historyDir, isAlive, isCancelled, isDelivered, jobsDir, listJobs, processStart, readJob, releaseSlot, reserveSlot, settle, sweepJobs, updateJob, writeJob, type JobRecord } from "./jobs.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "alloyd-jobs-"));
 process.env.ALLOYD_HOME = dir;
@@ -12,6 +12,7 @@ after(() => rmSync(dir, { recursive: true, force: true }));
 function beforeEachReset(): void {
   rmSync(join(dir, "jobs"), { recursive: true, force: true });
   rmSync(join(dir, "slots"), { recursive: true, force: true });
+  rmSync(join(dir, "history"), { recursive: true, force: true });
 }
 beforeEach(beforeEachReset);
 
@@ -60,12 +61,102 @@ test("cancelJob marks an active job cancelled and leaves finished ones alone", (
   assert.equal(cancelJob("nope"), undefined);
 });
 
-test("sweepJobs deletes records older than a day", () => {
+test("sweepJobs takes records older than a day out of jobs/", () => {
   createJob(record("old", { status: "done", startedAt: Date.now() - 25 * 3600_000 }));
   createJob(record("new", { status: "done" }));
   assert.deepEqual(sweepJobs(), ["old"]);
   assert.equal(existsSync(join(jobsDir(), "old.json")), false);
   assert.ok(readJob("new"));
+});
+
+test("sweepJobs moves an old record and its spec to history/, out of the live list", () => {
+  const startedAt = Date.now() - 25 * 3600_000;
+  const specFile = join(jobsDir(), "old.spec.json");
+  createJob(record("old", { status: "failed", error: "boom", startedAt, specFile }));
+  writeFileSync(specFile, "brief");
+  claimDelivery("old");
+  utimesSync(join(jobsDir(), "old.delivered"), startedAt / 1000, startedAt / 1000);
+  createJob(record("stuck", { status: "running", pid: process.pid, pidStart: UNCONFIRMED, startedAt })); // unconfirmed: never signalled
+
+  assert.deepEqual(sweepJobs().sort(), ["old", "stuck"]);
+  assert.deepEqual(listJobs(), []);
+  assert.deepEqual(readdirSync(jobsDir()).filter((name) => name.startsWith("old")), []);
+  const read = (id: string): JobRecord => JSON.parse(readFileSync(join(historyDir(), `${id}.json`), "utf8"));
+  assert.deepEqual([read("old").status, read("old").error], ["failed", "boom"]);
+  assert.equal(readFileSync(read("old").specFile!, "utf8"), "brief", "the archived record points at the moved spec");
+  assert.equal(read("stuck").status, "cancelled", "a job stopped by the sweep is archived with its final status");
+  for (const name of ["old.json", "old.spec.json"]) {
+    assert.ok(Math.abs(statSync(join(historyDir(), name)).mtimeMs - startedAt) < 1000, `${name} ages from the job, not the move`);
+  }
+});
+
+test("sweepJobs keeps logs 7 days, and reports and history 30", () => {
+  const put = (sub: string, name: string, days: number): string => {
+    mkdirSync(join(dir, sub), { recursive: true });
+    const path = join(dir, sub, name);
+    writeFileSync(path, "x");
+    const t = Date.now() / 1000 - days * 86400;
+    utimesSync(path, t, t);
+    return path;
+  };
+  const kept = [put("logs", "a.log", 6), put("reports", "a.md", 29), put("history", "a.json", 29), put("history", "a.spec.json", 29)];
+  const gone = [put("logs", "b.log", 8), put("reports", "b.md", 31), put("history", "b.json", 31), put("history", "b.spec.json", 31), put("tmp", "b", 2)];
+  sweepJobs();
+  assert.deepEqual(kept.filter((path) => !existsSync(path)), []);
+  assert.deepEqual(gone.filter((path) => existsSync(path)), []);
+});
+
+test("sweepJobs archives a brief its record never got to name", () => {
+  const startedAt = Date.now() - 25 * 3600_000;
+  createJob(record("early", { status: "failed", startedAt }));
+  writeFileSync(join(jobsDir(), "early.spec.json"), "brief");
+  utimesSync(join(jobsDir(), "early.spec.json"), startedAt / 1000, startedAt / 1000);
+  assert.deepEqual(sweepJobs(), ["early"]);
+  const moved = join(historyDir(), "early.spec.json");
+  assert.equal(readFileSync(moved, "utf8"), "brief");
+  assert.equal(JSON.parse(readFileSync(join(historyDir(), "early.json"), "utf8")).specFile, moved);
+});
+
+test("sweepJobs leaves a brief whose record another sweep has just moved", () => {
+  mkdirSync(jobsDir(), { recursive: true });
+  const specFile = join(jobsDir(), "mid.spec.json"); // the other sweep: record gone, brief not moved yet
+  writeFileSync(specFile, "brief");
+  const t = Date.now() / 1000 - 2 * 86400;
+  utimesSync(specFile, t, t);
+  sweepJobs();
+  assert.equal(readFileSync(specFile, "utf8"), "brief");
+});
+
+test("sweepJobs stops a job still running after a day, then archives it", async () => {
+  const child = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+  const stopped = untouched(child, 3000);
+  createJob(record("stuck", { pid: child.pid, pidStart: processStart(child.pid!), startedAt: Date.now() - 25 * 3600_000 }));
+  try {
+    assert.deepEqual(sweepJobs(), ["stuck"]);
+    assert.equal(await stopped, false, "the process group got the signal");
+  } finally {
+    child.kill("SIGKILL");
+  }
+});
+
+test("sweepJobs leaves a job that can't be archived whole: record, brief and worktree", () => {
+  const repo = join(dir, "blocked-repo");
+  const path = join(dir, "blocked-worktree");
+  mkdirSync(repo, { recursive: true });
+  const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "c");
+  assert.equal(git("worktree", "add", "-q", "-b", "alloyd/blocked", path, "HEAD").status, 0);
+  const startedAt = Date.now() - 25 * 3600_000;
+  const specFile = join(jobsDir(), "old.spec.json");
+  createJob(record("old", { status: "done", startedAt, specFile, worktree: { path, branch: "alloyd/blocked", repo } }));
+  writeFileSync(specFile, "brief");
+  utimesSync(specFile, startedAt / 1000, startedAt / 1000);
+  writeFileSync(historyDir(), "a file where the folder should be");
+  assert.deepEqual(sweepJobs(), []);
+  assert.equal(readJob("old")?.specFile, specFile);
+  assert.equal(readFileSync(specFile, "utf8"), "brief");
+  assert.equal(existsSync(path), true);
 });
 
 test("reserveSlot caps concurrent jobs and releaseSlot frees a slot", () => {
@@ -159,7 +250,7 @@ test("a pid whose start time no longer matches counts as gone, and cancel leaves
 });
 
 test("sweepJobs removes old artefacts, keeps a young job's, and removes only clean worktrees", () => {
-  const day = 25 * 3600_000;
+  const day = 31 * 24 * 3600_000; // past every folder's limit
   const aged = (path: string): void => {
     const t = new Date(Date.now() - day);
     utimesSync(path, t, t);

@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.7] - 2026-12-27
+
+### Changed
+- Job history lasts longer than a day. Records and briefs older than 24 hours move to `~/.claude/alloyd/history/` instead of being deleted. Records, briefs and reports are kept 30 days, raw logs 7. `status` and `dispatch_result` do not read the archive. A job whose worktree still holds edits is not archived.
+
+### Fixed
+- The README now says when a failed `grunt` is re-run on Claude: only when Codex reported no edits and no completed shell command.
+
 ## [0.3.6] - 2026-12-27
 
 ### Fixed

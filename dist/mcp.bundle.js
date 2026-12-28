@@ -31075,15 +31075,20 @@ function parseConfig(json2) {
 
 // src/jobs.ts
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 var DAY_MS = 24 * 60 * 60 * 1e3;
+var LOG_DAYS = 7;
+var HISTORY_DAYS = 30;
 function alloydHome() {
   return process.env.ALLOYD_HOME ?? join(homedir(), ".claude", "alloyd");
 }
 function jobsDir() {
   return join(alloydHome(), "jobs");
+}
+function historyDir() {
+  return join(alloydHome(), "history");
 }
 function recordPath(id) {
   return join(jobsDir(), `${id}.json`);
@@ -31225,39 +31230,62 @@ function removeWorktree(worktree) {
   spawnSync("git", ["-C", repo, "branch", "-d", worktree.branch]);
   return true;
 }
+function archiveJob(id) {
+  const path = join(historyDir(), `${id}.json`);
+  const specFile = join(historyDir(), `${id}.spec.json`);
+  renameSync(recordPath(id), path);
+  try {
+    if (existsSync(join(jobsDir(), `${id}.spec.json`))) renameSync(join(jobsDir(), `${id}.spec.json`), specFile);
+    const record2 = JSON.parse(readFileSync(path, "utf8"));
+    if (existsSync(specFile)) {
+      const tmp = `${path}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ ...record2, specFile }, null, 2));
+      renameSync(tmp, path);
+    }
+    for (const file2 of [path, specFile]) if (existsSync(file2)) utimesSync(file2, record2.startedAt / 1e3, record2.startedAt / 1e3);
+  } catch {
+  }
+}
 function sweepJobs(now = Date.now()) {
-  const removed = [];
+  const archived = [];
   const kept = /* @__PURE__ */ new Set();
   for (const record2 of listJobs(now)) {
     if (now - record2.startedAt < DAY_MS) {
       kept.add(record2.id);
       continue;
     }
-    if (ACTIVE.includes(record2.status)) cancelJob(record2.id);
-    if (record2.worktree && !removeWorktree(record2.worktree)) {
+    try {
+      mkdirSync(historyDir(), { recursive: true });
+      if (ACTIVE.includes(record2.status)) cancelJob(record2.id);
+      if (record2.worktree && !removeWorktree(record2.worktree)) {
+        kept.add(record2.id);
+        continue;
+      }
+      archiveJob(record2.id);
+      archived.push(record2.id);
+    } catch {
       kept.add(record2.id);
-      continue;
     }
-    rmSync(recordPath(record2.id), { force: true });
-    removed.push(record2.id);
   }
-  for (const dir of [jobsDir(), ...["logs", "reports", "tmp"].map((name) => join(alloydHome(), name))]) {
+  for (const [name, days] of Object.entries({ jobs: 1, tmp: 1, logs: LOG_DAYS, reports: HISTORY_DAYS, history: HISTORY_DAYS })) {
+    const dir = join(alloydHome(), name);
     let names;
     try {
       names = readdirSync(dir);
     } catch {
       continue;
     }
-    for (const name of names) {
-      if (kept.has(name.split(".")[0] ?? "")) continue;
-      const path = join(dir, name);
+    for (const file2 of names) {
+      if (kept.has(file2.split(".")[0] ?? "")) continue;
+      const path = join(dir, file2);
       try {
-        if (now - statSync(path).mtimeMs > DAY_MS) rmSync(path, { force: true });
+        const limit = file2.endsWith(".spec.json") ? HISTORY_DAYS : days;
+        if (now - statSync(path).mtimeMs > limit * DAY_MS) rmSync(path, { force: true });
       } catch {
       }
     }
   }
-  return removed;
+  return archived;
 }
 function slotPath(n) {
   return join(alloydHome(), "slots", String(n));

@@ -73,9 +73,13 @@ process group and survives a module reload; `session.start` re-arms the
 watcher, and `turn.complete` re-arms one that stopped (a refused `clock.every`
 period ends it). The hook picks the job id, so a launch it gives up on (Esc, or
 the launcher failing) is cancelled. `dispatch_cancel` kills the group. The MCP
-server cancels its own background jobs when it exits. A 24 h sweep removes old
-records, their logs, reports and specs, and their worktrees when clean (git
-keeps a worktree with edits and a branch with unmerged commits).
+server cancels its own background jobs when it exits. At start it sweeps:
+records older than 24 h move to `history/` with their specs, and their worktrees
+go when clean (git keeps a worktree with edits, whose record and files then stay
+where they are, and a branch with unmerged commits). The move is a rename, so when
+several servers sweep at once only one archives a job. Nothing live reads `history/`, so a
+resumed session can't deliver or re-run an old job. History and reports are kept
+30 days, raw logs 7.
 
 The module also draws a Codex badge on routed Agent rows (`ui.render ToolUse`)
 and a Codex meter row above the prompt (`ui.render AbovePrompt`, from a
