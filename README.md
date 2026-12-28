@@ -48,7 +48,7 @@ In Claude Code, install the plugin:
 |--------|--------------|---------|
 | `roles` | User-defined aliases, each mapping to a vendor, model, and effort level | `planner` / `builder` / `grunt` / `reviewer` |
 | `bands` | Cross-vendor equivalence tiers used to substitute an equal-caliber model on failover | `frontier` / `value` / `cheap` |
-| `dispatch` | Per-vendor command templates with required `{model}`, `{effort}`, and `{prompt}` placeholders | official CLI invocations |
+| `dispatch` | Per-vendor command templates with required `{model}` and `{effort}` placeholders; the prompt goes in on stdin | official CLI invocations |
 | `intercept` | Which Claude Code subagent types are routed, and the role each maps to | `grunt` → `grunt`, `reviewer` → `reviewer` |
 | `holdPercent` | Claude usage at which a failed Codex job is reported instead of re-run on Claude | `95` |
 | `maxCodexJobs` | Most intercepted jobs running on Codex at once | `3` |
