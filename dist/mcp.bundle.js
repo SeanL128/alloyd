@@ -31303,27 +31303,22 @@ function sweepJobs(now = Date.now()) {
 function slotPath(n) {
   return join(alloydHome(), "slots", String(n));
 }
-function withSlotLock(fn) {
-  const lock = join(alloydHome(), "slots", ".lock");
+function withSlotLock(fn, waitMs = 1e4) {
   mkdirSync(join(alloydHome(), "slots"), { recursive: true });
-  for (let attempt = 0; ; attempt++) {
-    try {
-      mkdirSync(lock);
-      break;
-    } catch (error51) {
-      if (error51.code !== "EEXIST") throw error51;
-      try {
-        if (Date.now() - statSync(lock).mtimeMs > 1e4) rmSync(lock, { recursive: true, force: true });
-      } catch {
-      }
-      if (attempt > 400) throw new Error("the Codex slot lock stayed busy");
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
-    }
+  const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+  let lock;
+  try {
+    lock = new DatabaseSync(join(alloydHome(), "slots.lock"));
+    lock.exec(`PRAGMA busy_timeout = ${waitMs}`);
+    lock.exec("BEGIN EXCLUSIVE");
+  } catch (error51) {
+    lock?.close();
+    throw new Error(`could not take the Codex slot lock (${error51 instanceof Error ? error51.message : String(error51)})`);
   }
   try {
     return fn();
   } finally {
-    rmSync(lock, { recursive: true, force: true });
+    lock.close();
   }
 }
 function reserveSlot(jobId, cap, limit = cap, now = Date.now()) {
@@ -31361,11 +31356,15 @@ function reserveSlotLocked(jobId, cap, limit, now) {
 function releaseSlot(jobId) {
   let names;
   try {
-    names = readdirSync(join(alloydHome(), "slots")).filter((name) => name !== ".lock");
+    names = readdirSync(join(alloydHome(), "slots")).filter((name) => /^\d+$/.test(name));
   } catch {
     return;
   }
-  if (names.length > 0) withSlotLock(() => releaseLocked(jobId, names));
+  if (names.length === 0) return;
+  try {
+    withSlotLock(() => releaseLocked(jobId, names), 1e3);
+  } catch {
+  }
 }
 function releaseLocked(jobId, names) {
   for (const name of names) {
@@ -32377,7 +32376,12 @@ server.registerTool(
         config2 = loadConfig();
       } catch {
       }
-      if (prepared.route.vendor === "codex" && config2) reserveSlot(id, settings(config2).maxCodexJobs);
+      if (prepared.route.vendor === "codex" && config2) {
+        try {
+          reserveSlot(id, settings(config2).maxCodexJobs);
+        } catch {
+        }
+      }
       createJob({
         id,
         source: "mcp",
@@ -32558,7 +32562,6 @@ server.registerTool(
 function shutdown() {
   for (const id of mine) {
     try {
-      releaseSlot(id);
       const before = readJob(id);
       if (before && (before.status === "starting" || before.status === "running") && cancelJob(id)?.status === "cancelled") {
         updateJob(id, { error: "the alloyd MCP server exited before the job finished" });

@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.13] - 2026-12-27
+
+### Fixed
+- Launches that race for a Codex slot can no longer pass the limit after one of them crashes or stalls, for example when the laptop sleeps. The slot lock expired after 10 seconds, so another launch could break a lock that was still in use. The lock now never expires while its holder is alive, and the operating system frees it if the holder dies. Restart open sessions after updating: 0.3.12 and 0.3.13 don't see each other's lock.
+- modboard's check for whether a call will go to Codex now asks again each time. It could reuse an answer up to 10 seconds old, from before the last launch, which let a call past Claude's usage hold and then kept it on Claude.
+- A call refused because no Codex slot is free no longer blames another launch, which was not always the cause.
+
 ## [0.3.12] - 2026-12-27
 
 ### Fixed

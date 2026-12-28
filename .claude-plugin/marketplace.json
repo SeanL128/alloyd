@@ -9,7 +9,7 @@
       "name": "alloyd",
       "source": "./",
       "description": "Always-on cross-vendor router: spread substantial work across your Claude and ChatGPT subscriptions, moving it off one as it nears its usage limit. MCP dispatch tool + enforcement hook + ambient instructions — no workflow skills.",
-      "version": "0.3.12"
+      "version": "0.3.13"
     }
   ]
 }

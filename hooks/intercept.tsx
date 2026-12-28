@@ -39,7 +39,6 @@ const PROBE_TIMEOUT_MS = 3 * 60_000
 const ROW_EVERY_MS = 60_000 // the AbovePrompt Codex row's refresh
 const codexMeter = atom({ plugin: 'alloyd', key: 'codex' } as const, null)
 const UNMAPPED = 'is not in the intercept map'
-const VERIFY = /^[ \t]*Verify:[ \t]*(.+)$/m // the first match only, as agent-job's verifyLine
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -57,7 +56,6 @@ async function cli(run: Run, root: string, args: string[], opts: { stdin?: strin
 // ---- $.alloyd noun state (module variables reset on reload; that is fine) ----
 
 let usageCache: { at: number; value: AlloydUsage } | undefined
-const routeCache = new Map<string, { at: number; value: boolean }>()
 
 async function usageNow(run: Run, root: string, probe = false): Promise<AlloydUsage> {
   if (!probe && usageCache && Date.now() - usageCache.at < CACHE_MS) return usageCache.value
@@ -78,17 +76,13 @@ export async function jobsNow(run: Run, root: string, session: string): Promise<
 }
 
 // The hook's own routing decision as a dry run (advisor fix to R2-14), so a
-// caller's hold passes exactly the calls alloyd will take.
+// caller's hold passes exactly the calls alloyd will take. Never cached: each
+// launch, from any session, can change the answer.
 async function wouldRoute(run: Run, root: string, cwd: string, session: string, call: AlloydCall): Promise<boolean> {
-  const key = `${call.subagent_type}|${Boolean(VERIFY.exec(call.prompt)?.[1]?.trim())}`
-  const hit = routeCache.get(key)
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.value
   const answer = (await cli(run, root, ['agent', '--dry-run'], {
     stdin: JSON.stringify({ subagentType: call.subagent_type, prompt: call.prompt, description: call.description, cwd, session }),
   })) as Launch
-  const value = 'launched' in answer
-  routeCache.set(key, { at: Date.now(), value })
-  return value
+  return 'launched' in answer
 }
 
 // ---- Delivery watcher ----

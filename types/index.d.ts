@@ -37,7 +37,7 @@ export type Alloyd = {
   // Both vendors' meters as alloyd reads them; cached about 10 s.
   usage: () => Promise<AlloydUsage>;
   // True when alloyd's interception would send this Agent call to Codex
-  // (intercept map, Verify line, job cap, meters); cached about 10 s.
+  // (intercept map, Verify line, job cap, meters); asked afresh each time.
   wouldRoute: (call: AlloydCall) => Promise<boolean>;
   // This session's routed Agent jobs, oldest first; cached about 10 s, and
   // refreshed at once after a launch.

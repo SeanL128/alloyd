@@ -405,6 +405,47 @@ test("concurrent reclaims of one slot grant it once (slot lock)", async () => {
   assert.equal(results.filter((r) => r === "0").length, 1, results.join(","));
 });
 
+test("a slow lock holder is waited for, and a killed one blocks nobody", async (t) => {
+  const lock = join(dir, "slots.lock");
+  const script = `
+    const db = new (process.getBuiltinModule("node:sqlite").DatabaseSync)(${JSON.stringify(lock)});
+    db.exec("BEGIN EXCLUSIVE");
+    console.log("held");
+    setTimeout(() => db.close(), Number(process.argv[1]));`;
+  const hold = async (ms: number) => {
+    const child = spawn(process.execPath, ["-e", script, String(ms)], { stdio: ["ignore", "pipe", "ignore"] });
+    t.after(() => child.kill("SIGKILL"));
+    await new Promise((resolve) => child.stdout.once("data", resolve));
+    return child;
+  };
+  await hold(2000);
+  const old = new Date(Date.now() - 3_600_000);
+  utimesSync(lock, old, old); // age must not matter
+  const start = Date.now();
+  assert.equal(reserveSlot("after-slow", 2), 0);
+  assert.ok(Date.now() - start >= 400, "waited for the holder");
+
+  const killed = await hold(60_000);
+  const gone = new Promise((resolve) => killed.once("exit", resolve));
+  killed.kill("SIGKILL");
+  await gone;
+  assert.equal(reserveSlot("after-killed", 2), 1);
+
+  // A release that can't get the lock must not throw: its caller still has the
+  // job's end to record. The slot is reclaimed after that.
+  createJob(record("after-killed", { pid: process.pid }));
+  const stuck = await hold(60_000);
+  const releasing = Date.now();
+  releaseSlot("after-killed");
+  assert.ok(Date.now() - releasing < 6000, "gave up well before the 10 s a launch waits");
+  assert.equal(existsSync(join(dir, "slots", "1")), true, "the lock was held, so the slot stays");
+  updateJob("after-killed", { status: "done", endedAt: Date.now() });
+  const stopped = new Promise((resolve) => stuck.once("exit", resolve));
+  stuck.kill("SIGKILL");
+  await stopped;
+  assert.equal(reserveSlot("reclaims", 2), 1);
+});
+
 test("racing launches can't pass a limit below the cap", async () => {
   mkdirSync(join(dir, "slots"), { recursive: true });
   writeFileSync(join(dir, "slots", "2"), "busy"); // one job already holds the last slot

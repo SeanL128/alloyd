@@ -138,8 +138,15 @@ export function launchAgentJob(call, opts = {}) {
     }
     const id = call.id && JOB_ID.test(call.id) ? call.id : newJobId();
     const { maxCodexJobs } = settings(config);
-    if (reserveSlot(id, maxCodexJobs, decision.maxJobs) === undefined)
-        return { stay: `another launch took the last Codex slot (${decision.maxJobs} at most now)` };
+    let slot;
+    try {
+        slot = reserveSlot(id, maxCodexJobs, decision.maxJobs);
+    }
+    catch (error) {
+        return { stay: error instanceof Error ? error.message : String(error) };
+    }
+    if (slot === undefined)
+        return { stay: `no free Codex slot (at most ${decision.maxJobs} now)` };
     const logsDir = join(alloydHome(), "logs");
     const reportsDir = join(alloydHome(), "reports");
     const logFile = join(logsDir, `${id}.log`);
@@ -251,9 +258,8 @@ export async function runAgentJob(id) {
         return;
     const spec = JSON.parse(readFileSync(record.specFile, "utf8"));
     const cancelled = () => isCancelled(id) || readJob(id)?.status === "cancelled";
-    // The slot goes before the terminal write: a launch can reclaim a slot only
-    // from a terminal record, so it can't land between this read-then-rm and
-    // take a slot this release then deletes.
+    // The slot goes before the terminal write, so a launch that sees this job
+    // finished also finds its slot free.
     let released = false;
     const release = () => {
         if (released)

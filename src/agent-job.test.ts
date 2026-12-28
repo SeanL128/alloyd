@@ -190,7 +190,7 @@ test("launchAgentJob: a slot taken by a launch with no record yet counts too", (
     mkdirSync(join(root, "home", "slots"), { recursive: true });
     writeFileSync(join(root, "home", "slots", "2"), "mxf0at5g-racer1");
     const out = launchAgentJob({ ...REVIEWER, cwd: repo, session: "s1" }, { usage: usage(46, 75), spawnRunner: () => assert.fail("must not launch") });
-    assert.deepEqual(out, { stay: "another launch took the last Codex slot (1 at most now)" });
+    assert.deepEqual(out, { stay: "no free Codex slot (at most 1 now)" });
   });
 });
 

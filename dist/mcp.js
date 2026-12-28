@@ -123,8 +123,14 @@ server.registerTool("dispatch", {
         catch {
             // prepareDispatch loaded it a moment ago; no cap then.
         }
-        if (prepared.route.vendor === "codex" && config)
-            reserveSlot(id, settings(config).maxCodexJobs);
+        if (prepared.route.vendor === "codex" && config) {
+            try {
+                reserveSlot(id, settings(config).maxCodexJobs);
+            }
+            catch {
+                // The lock stayed busy: run without a slot.
+            }
+        }
         createJob({
             id,
             source: "mcp",
@@ -311,7 +317,8 @@ server.registerTool("suggest_role", {
 function shutdown() {
     for (const id of mine) {
         try {
-            releaseSlot(id);
+            // The slot is left to be reclaimed: waiting on its lock here could use up
+            // the few seconds before the client kills this server.
             const before = readJob(id);
             if (before && (before.status === "starting" || before.status === "running") && cancelJob(id)?.status === "cancelled") {
                 updateJob(id, { error: "the alloyd MCP server exited before the job finished" });

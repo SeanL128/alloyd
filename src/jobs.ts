@@ -401,31 +401,29 @@ function slotPath(n: number): string {
   return join(alloydHome(), "slots", String(n));
 }
 
-// Reserve and release run under slots/.lock (mkdir is atomic), so a reclaim's
-// read-then-rm can't interleave with another launch's create or a release.
-// ponytail: a lock older than 10 s is taken for a crashed holder and broken.
-function withSlotLock<T>(fn: () => T): T {
-  const lock = join(alloydHome(), "slots", ".lock");
+// Reserve and release run under one lock, so a reclaim's read-then-rm can't
+// interleave with another launch's create or a release. It is SQLite's lock on
+// a database with no data: the OS drops it when its holder dies, and nobody can
+// break one whose holder is only slow (a lock with an expiry allowed that). The
+// file sits outside slots/: reading it there would drop the reader's own lock.
+// Throws once `waitMs` passes without the lock.
+function withSlotLock<T>(fn: () => T, waitMs = 10_000): T {
   mkdirSync(join(alloydHome(), "slots"), { recursive: true });
-  for (let attempt = 0; ; attempt++) {
-    try {
-      mkdirSync(lock);
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      try {
-        if (Date.now() - statSync(lock).mtimeMs > 10_000) rmSync(lock, { recursive: true, force: true });
-      } catch {
-        // Released meanwhile.
-      }
-      if (attempt > 400) throw new Error("the Codex slot lock stayed busy");
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
-    }
+  // Loaded here, so commands that take no slot don't print Node's SQLite warning.
+  const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+  let lock: InstanceType<typeof DatabaseSync> | undefined;
+  try {
+    lock = new DatabaseSync(join(alloydHome(), "slots.lock"));
+    lock.exec(`PRAGMA busy_timeout = ${waitMs}`);
+    lock.exec("BEGIN EXCLUSIVE");
+  } catch (error) {
+    lock?.close();
+    throw new Error(`could not take the Codex slot lock (${error instanceof Error ? error.message : String(error)})`);
   }
   try {
     return fn();
   } finally {
-    rmSync(lock, { recursive: true, force: true });
+    lock.close();
   }
 }
 
@@ -454,8 +452,6 @@ function reserveSlotLocked(jobId: string, cap: number, limit: number, now: numbe
   if (taken.filter((name) => slotBusy(Number(name), now)).length >= limit) return undefined;
   for (let n = 0; n < cap; n++) {
     for (let attempt = 0; attempt < 2; attempt++) {
-      // Create first, and judge a slot right before removing it: a launch that
-      // stalled past the lock's 10 s must not delete one taken meanwhile.
       try {
         const fd = openSync(slotPath(n), "wx");
         writeFileSync(fd, jobId);
@@ -472,14 +468,22 @@ function reserveSlotLocked(jobId: string, cap: number, limit: number, now: numbe
 }
 
 // Every slot file, not just 0..cap-1: the cap may have changed since the job took one.
+// Never throws, and waits only briefly: callers are finishing or stopping a job,
+// and a slot left behind is reclaimed once that job's record is terminal (or,
+// with no record, after the grace period).
 export function releaseSlot(jobId: string): void {
   let names: string[];
   try {
-    names = readdirSync(join(alloydHome(), "slots")).filter((name) => name !== ".lock");
+    names = readdirSync(join(alloydHome(), "slots")).filter((name) => /^\d+$/.test(name));
   } catch {
     return;
   }
-  if (names.length > 0) withSlotLock(() => releaseLocked(jobId, names));
+  if (names.length === 0) return;
+  try {
+    withSlotLock(() => releaseLocked(jobId, names), 1000);
+  } catch {
+    // Left for the next launch to reclaim.
+  }
 }
 
 function releaseLocked(jobId: string, names: string[]): void {
