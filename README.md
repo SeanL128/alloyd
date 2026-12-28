@@ -21,7 +21,7 @@ I built Alloy'd because I pay for two AI subscriptions, Claude and ChatGPT, and 
 
 - **Subagent interception**: in Claude Code, the model delegates to its usual `grunt` and `reviewer` subagents, and alloyd sends those calls to Codex whenever Codex has more headroom, re-running the brief's `Verify:` command itself and re-running a failed call on Claude when Codex left no edits.
 - **Usage-aware routing**: reads both providers' live usage meters (Claude's from every session, desktop and web app included) and sends each work unit to whichever subscription has more headroom, falling back to a static role split when live data is missing.
-- **Cross-vendor failover bands**: every role's model belongs to an equivalence band (frontier, value, cheap), so failing over to the other vendor substitutes an equal-caliber model rather than a random one.
+- **Cross-vendor failover bands**: every role's model belongs to an equivalence band (frontier, value, light, cheap), so failing over to the other vendor substitutes an equal-caliber model rather than a random one.
 - **Official interfaces only**: dispatches through `claude -p` and `codex exec` in your real environment, refuses to run if either CLI is missing or would fall back to API-key billing, and blocks direct shell-outs to either with a hook on each side.
 - **MCP dispatch tool**: one stdio MCP server that both Claude Code and Codex register, with background jobs you can poll (`dispatch_result`) or stop (`dispatch_cancel`), so whichever CLI is driving can route work as a tool call. A brief can carry a `verify` command, which alloyd runs itself and reports, with a diff stat, ahead of the delegate's own account.
 - **One command line**: `alloyd` reports which CLI should drive your session, `alloyd dispatch` routes a single work unit, and `alloyd setup` wires up both vendors.
@@ -47,7 +47,7 @@ In Claude Code, install the plugin:
 | Option | What it does | Default |
 |--------|--------------|---------|
 | `roles` | User-defined aliases, each mapping to a vendor, model, and effort level | `planner` / `builder` / `grunt` / `reviewer` |
-| `bands` | Cross-vendor equivalence tiers used to substitute an equal-caliber model on failover | `frontier` / `value` / `cheap` |
+| `bands` | Cross-vendor equivalence tiers used to substitute an equal-caliber model on failover | `frontier` / `value` / `light` / `cheap` |
 | `dispatch` | Per-vendor command templates with required `{model}` and `{effort}` placeholders; the prompt goes in on stdin | official CLI invocations |
 | `intercept` | Which Claude Code subagent types are routed, and the role each maps to | `grunt` → `grunt`, `reviewer` → `reviewer` |
 | `holdPercent` | Claude usage at which a failed Codex job is reported instead of re-run on Claude | `95` |
