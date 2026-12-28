@@ -16,9 +16,14 @@ import { known, maxUsed, type VendorUsage } from "./usage.ts";
 // (`dispatch-cli run-agent <id>`) never re-selects the route.
 
 const HOT_PERCENT = 80;
+// What a running Codex job may still add to its 5-hour meter, which only shows
+// what is spent so far. 44 non-overlapping runs (2026-12): median 7 points, p75 10, max 16.
+// shortcut: fixed, so two unusually costly jobs can still hit the limit; learn it from past jobs if that shows up.
+const RUNNING_JOB_POINTS = 10;
 // A report is a file read on demand, so it holds far more than a dispatch
 // result. Full reviews measured 3.7-17.2 KB (15 jobs, 2026-12-27).
 const REPORT_CAP_BYTES = 32 * 1024;
+const FIVE_HOURS = 300; // minutes
 const VERIFY_LINE = /^[ \t]*Verify:[ \t]*(.+)$/m;
 
 export type AgentCall = {
@@ -34,18 +39,26 @@ export type AgentCall = {
 const JOB_ID = /^[0-9a-z]{6,12}-[0-9a-z]{1,12}$/;
 
 export type Decision =
-  | { route: Route; role: string; verify?: string; write: boolean; reason: string }
+  | { route: Route; role: string; verify?: string; write: boolean; reason: string; maxJobs: number }
   | { stay: string };
 
 export function verifyLine(prompt: string): string | undefined {
   return VERIFY_LINE.exec(prompt)?.[1]?.trim() || undefined;
 }
 
+// Codex's fullest limit once its running jobs finish. A job barely moves a
+// limit longer than 5 hours (1-3 points of the weekly one), so those stay as read.
+function codexWithJobs(codex: VendorUsage, jobs: number): number {
+  return Math.max(...codex.windows.map((w) => w.usedPercent + ((w.minutes ?? 0) > FIVE_HOURS ? 0 : jobs * RUNNING_JOB_POINTS)));
+}
+
 // Pure routing for an intercepted call. Writers (grunt) need a Verify line
 // (decision 2); read-only roles (reviewer) go without one, flagged. Codex must
 // be known and not hot; a writer also needs Codex to have more headroom than
 // Claude (decision 4), while prefer:"other" goes cross-vendor unless Codex is
-// hot (R2-5). Over the job cap the call stays on Claude (R2b-7a).
+// hot (R2-5). Over the job cap the call stays on Claude (R2b-7a). Running Codex
+// jobs count toward its 5-hour usage in every check. `maxJobs` is how many may run,
+// this one included, for launches that race each other to the slot lock.
 export function decideIntercept(config: RouterConfig, call: Pick<AgentCall, "subagentType" | "prompt">, usage: Usage, runningCodexJobs: number): Decision {
   const { intercept, maxCodexJobs } = settings(config);
   const role = intercept[call.subagentType];
@@ -56,10 +69,15 @@ export function decideIntercept(config: RouterConfig, call: Pick<AgentCall, "sub
   const verify = verifyLine(call.prompt);
   if (write && !verify) return { stay: "no `Verify: <cmd>` line, so it stays on Claude" };
   if (!known(usage.codex)) return { stay: "Codex usage unknown" };
-  const codexUsed = maxUsed(usage.codex);
-  if (codexUsed >= HOT_PERCENT) return { stay: `Codex is hot (${Math.round(codexUsed)}%)` };
-  if (tier.prefer !== "other" && known(usage.claude) && maxUsed(usage.claude) <= codexUsed) {
-    return { stay: `Claude has as much headroom (claude ${Math.round(maxUsed(usage.claude))}% vs codex ${Math.round(codexUsed)}%)` };
+  const codexUsed = codexWithJobs(usage.codex, runningCodexJobs);
+  const fiveHour = codexUsed - runningCodexJobs * RUNNING_JOB_POINTS;
+  const codexText = runningCodexJobs === 0 || codexUsed === codexWithJobs(usage.codex, 0)
+    ? `${Math.round(codexUsed)}%`
+    : `${Math.round(fiveHour)}% + ${runningCodexJobs} running job${runningCodexJobs === 1 ? "" : "s"} = ${Math.round(codexUsed)}%`;
+  if (codexUsed >= HOT_PERCENT) return { stay: `Codex is hot (${codexText})` };
+  const comparesClaude = tier.prefer !== "other" && known(usage.claude);
+  if (comparesClaude && maxUsed(usage.claude) <= codexUsed) {
+    return { stay: `Claude has as much headroom (claude ${Math.round(maxUsed(usage.claude))}% vs codex ${codexText})` };
   }
   if (runningCodexJobs >= maxCodexJobs) return { stay: `${runningCodexJobs} Codex jobs already running (maxCodexJobs ${maxCodexJobs})` };
   let route = resolveRoute(config, role);
@@ -69,7 +87,11 @@ export function decideIntercept(config: RouterConfig, call: Pick<AgentCall, "sub
     return { stay: error instanceof Error ? error.message : String(error) };
   }
   const claudeText = known(usage.claude) ? `claude ${Math.round(maxUsed(usage.claude))}%` : "claude unknown";
-  return { route, role, verify, write, reason: `${claudeText} vs codex ${Math.round(codexUsed)}%` };
+  const ceiling = comparesClaude ? Math.min(HOT_PERCENT, maxUsed(usage.claude)) : HOT_PERCENT;
+  // The same test as above for each further job, so rounding can't make the two disagree.
+  let maxJobs = 1;
+  while (maxJobs < maxCodexJobs && codexWithJobs(usage.codex, maxJobs) < ceiling) maxJobs++;
+  return { route, role, verify, write, reason: `${claudeText} vs codex ${codexText}`, maxJobs };
 }
 
 function stripFrontmatter(text: string): { name?: string; body: string } {
@@ -133,7 +155,7 @@ export function launchAgentJob(call: AgentCall, opts: { dryRun?: boolean; usage?
 
   const id = call.id && JOB_ID.test(call.id) ? call.id : newJobId();
   const { maxCodexJobs } = settings(config);
-  if (reserveSlot(id, maxCodexJobs) === undefined) return { stay: `all ${maxCodexJobs} Codex job slots are taken` };
+  if (reserveSlot(id, maxCodexJobs, decision.maxJobs) === undefined) return { stay: `another launch took the last Codex slot (${decision.maxJobs} at most now)` };
 
   const logsDir = join(alloydHome(), "logs");
   const reportsDir = join(alloydHome(), "reports");

@@ -213,6 +213,18 @@ test("an empty slot file blocks only for the grace period", () => {
   assert.equal(reserveSlot("a-1", 1), 0);
 });
 
+test("a slot file that can't be read stays busy, and a stale one doesn't count toward the limit", () => {
+  mkdirSync(join(dir, "slots", "0"), { recursive: true }); // a folder: reading it fails, but not with ENOENT
+  assert.equal(reserveSlot("a-1", 1), undefined);
+  writeFileSync(join(dir, "slots", "1"), "stale-holder");
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(join(dir, "slots", "1"), old, old);
+  assert.equal(reserveSlot("a-1", 3, 1), undefined, "slot 0 uses up the limit");
+  writeFileSync(join(dir, "slots", "7"), "launching"); // past the cap: it was lowered while this ran
+  assert.equal(reserveSlot("a-1", 3, 2), undefined, "slots 0 and 7 use up the limit");
+  assert.equal(reserveSlot("a-1", 3, 3), 1);
+});
+
 test("releaseSlot frees a slot past the current cap", () => {
   mkdirSync(join(dir, "slots"), { recursive: true });
   writeFileSync(join(dir, "slots", "4"), "capped");
@@ -391,6 +403,24 @@ test("concurrent reclaims of one slot grant it once (slot lock)", async () => {
     }));
   const results = await Promise.all(racers);
   assert.equal(results.filter((r) => r === "0").length, 1, results.join(","));
+});
+
+test("racing launches can't pass a limit below the cap", async () => {
+  mkdirSync(join(dir, "slots"), { recursive: true });
+  writeFileSync(join(dir, "slots", "2"), "busy"); // one job already holds the last slot
+  const script = `
+    process.env.ALLOYD_HOME = ${JSON.stringify(dir)};
+    const { reserveSlot } = await import(${JSON.stringify(new URL("./jobs.ts", import.meta.url).href)});
+    console.log(String(reserveSlot("r-" + process.pid, 3, 2)));`;
+  const racers = Array.from({ length: 6 }, () =>
+    new Promise<string>((resolve) => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: ["ignore", "pipe", "inherit"] });
+      let out = "";
+      child.stdout.on("data", (d) => (out += d));
+      child.on("exit", () => resolve(out.trim()));
+    }));
+  const results = await Promise.all(racers);
+  assert.deepEqual(results.sort(), ["0", ...Array(5).fill("undefined")]);
 });
 
 test("settle stops a live vendor whose runner is gone, and says so", async () => {

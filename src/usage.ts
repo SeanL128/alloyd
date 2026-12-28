@@ -1,5 +1,5 @@
 export type Vendor = "claude" | "codex";
-export type UsageWindow = { usedPercent: number; resetsAt: number };
+export type UsageWindow = { usedPercent: number; resetsAt: number; minutes?: number }; // minutes: length, when the vendor says
 export type VendorUsage = {
   vendor: Vendor;
   windows: UsageWindow[];
@@ -50,7 +50,11 @@ export function parseCodexUsage(jsonl: string): VendorUsage {
     const windows: UsageWindow[] = [];
     for (const w of [rl.primary, rl.secondary]) {
       if (w && typeof w.used_percent === "number") {
-        windows.push({ usedPercent: w.used_percent, resetsAt: normalizeResetsAt(w.resets_at) });
+        windows.push({
+          usedPercent: w.used_percent,
+          resetsAt: normalizeResetsAt(w.resets_at),
+          ...(typeof w.window_minutes === "number" ? { minutes: w.window_minutes } : {}),
+        });
       }
     }
     if (windows.length === 0) continue; // a refused turn ends with a reading that has no numbers

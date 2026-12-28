@@ -39,7 +39,11 @@ export function parseCodexUsage(jsonl) {
         const windows = [];
         for (const w of [rl.primary, rl.secondary]) {
             if (w && typeof w.used_percent === "number") {
-                windows.push({ usedPercent: w.used_percent, resetsAt: normalizeResetsAt(w.resets_at) });
+                windows.push({
+                    usedPercent: w.used_percent,
+                    resetsAt: normalizeResetsAt(w.resets_at),
+                    ...(typeof w.window_minutes === "number" ? { minutes: w.window_minutes } : {}),
+                });
             }
         }
         if (windows.length === 0)

@@ -321,6 +321,8 @@ test("rollResets reads a Codex window past its reset as 0% and keeps the others"
   const rolled = rollResets(codex(now - 1, now + 60), now);
   assert.deepEqual(rolled.windows, [{ usedPercent: 0, resetsAt: 0 }, { usedPercent: 18, resetsAt: now + 60 }]);
   assert.equal(rolled.stale, false);
+  const weekly = { ...codex(now - 1, now + 60), windows: [{ usedPercent: 72, resetsAt: now - 1, minutes: 10080 }] };
+  assert.deepEqual(rollResets(weekly, now).windows, [{ usedPercent: 0, resetsAt: 0, minutes: 10080 }], "still known as the weekly limit");
   assert.equal(rollResets({ ...codex(now - 1, now + 60), stale: false }, now).windows[0]?.usedPercent, 0, "a fresh reading rolls too");
   assert.deepEqual(rollResets(codex(now + 1, now + 60), now), codex(now + 1, now + 60));
   assert.equal(rollResets(codex(now - 1, 0), now).stale, true, "a window with no reset time can't be judged");

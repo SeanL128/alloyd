@@ -2,7 +2,7 @@
 // call it; it can be absent, so call it inside try/catch:
 //   try { const u = await $.alloyd.usage() } catch { /* alloyd not loaded */ }
 
-export type AlloydWindow = { usedPercent: number; resetsAt: number };
+export type AlloydWindow = { usedPercent: number; resetsAt: number; minutes?: number }; // minutes: 300 or 10080, Codex only
 
 export type AlloydVendorUsage = {
   vendor: "claude" | "codex";

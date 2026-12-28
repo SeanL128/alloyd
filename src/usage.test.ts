@@ -57,6 +57,7 @@ test("parseCodexUsage takes the LAST rate_limits line and ignores non-rate_limit
   assert.equal(u.vendor, "codex");
   assert.equal(u.windows.length, 1);
   assert.equal(u.windows[0].usedPercent, 7); // newest wins, not the 90
+  assert.equal(u.windows[0].minutes, 10080, "the length tells the weekly limit from the 5-hour one");
   // freshness from the ISO timestamp of that event, as epoch seconds
   assert.equal(u.freshnessTs, Date.parse("2026-07-14T21:20:59.260Z") / 1000);
 });

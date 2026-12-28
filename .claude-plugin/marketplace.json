@@ -3,13 +3,13 @@
   "owner": {
     "name": "Sean Lindsay"
   },
-  "description": "Always-on cross-vendor router: spread substantial work across Claude and ChatGPT subscriptions so work goes to the subscription with more headroom. MCP dispatch tool + enforcement hook + ambient instructions — no workflow skills.",
+  "description": "Always-on cross-vendor router: spread substantial work across your Claude and ChatGPT subscriptions, moving it off one as it nears its usage limit. MCP dispatch tool + enforcement hook + ambient instructions — no workflow skills.",
   "plugins": [
     {
       "name": "alloyd",
       "source": "./",
-      "description": "Always-on cross-vendor router: spread substantial work across Claude and ChatGPT subscriptions so work goes to the subscription with more headroom. MCP dispatch tool + enforcement hook + ambient instructions — no workflow skills.",
-      "version": "0.3.11"
+      "description": "Always-on cross-vendor router: spread substantial work across your Claude and ChatGPT subscriptions, moving it off one as it nears its usage limit. MCP dispatch tool + enforcement hook + ambient instructions — no workflow skills.",
+      "version": "0.3.12"
     }
   ]
 }

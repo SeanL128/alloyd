@@ -66,7 +66,10 @@ delegates to its usual subagents, and alloyd decides the vendor. A call to a
 subagent type listed in the config's `intercept` map (by default
 `grunt` and `reviewer`) goes to Codex while Codex is under 80% of its limits and
 under `maxCodexJobs`. A `grunt` also needs Codex to have more headroom than
-Claude; `reviewer` does not, because its role sets `prefer: "other"`. Otherwise
+Claude; `reviewer` does not, because its role sets `prefer: "other"`. Each
+intercepted call or background `dispatch` already running on Codex counts as 10
+more points of its 5-hour limit in both checks, so parallel calls don't all start
+just under the line: with that limit at 67%, two reviewers can run. Otherwise
 the call runs on Claude as usual with a note naming the reason. A `grunt` brief is eligible
 only when it carries a `Verify: <command>` line (the command alone: alloyd runs the whole line in a shell, so prose after it breaks the run), which alloyd re-runs itself
 after Codex finishes.

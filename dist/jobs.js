@@ -393,12 +393,34 @@ function withSlotLock(fn) {
         rmSync(lock, { recursive: true, force: true });
     }
 }
-export function reserveSlot(jobId, cap, now = Date.now()) {
-    return withSlotLock(() => reserveSlotLocked(jobId, cap, now));
+// `limit` is how many jobs may hold a slot, this one included.
+export function reserveSlot(jobId, cap, limit = cap, now = Date.now()) {
+    return withSlotLock(() => reserveSlotLocked(jobId, cap, limit, now));
 }
-function reserveSlotLocked(jobId, cap, now) {
+// undefined: no such slot file.
+function slotBusy(n, now) {
+    try {
+        const holder = readFileSync(slotPath(n), "utf8").trim();
+        const record = holder ? readJob(holder) : undefined;
+        if (record)
+            return ACTIVE.includes(reconcile(record, now).status);
+        // No record yet: a launch in progress (the slot comes just before the
+        // record), or one that died first. Reclaim past the grace period, timed
+        // from the slot file: one left empty by a death mid-write has no id.
+        return !(now - statSync(slotPath(n)).mtimeMs > STARTING_GRACE_MS);
+    }
+    catch (error) {
+        return error.code === "ENOENT" ? undefined : true; // unreadable: leave it alone
+    }
+}
+function reserveSlotLocked(jobId, cap, limit, now) {
+    const taken = readdirSync(join(alloydHome(), "slots")).filter((name) => /^\d+$/.test(name));
+    if (taken.filter((name) => slotBusy(Number(name), now)).length >= limit)
+        return undefined;
     for (let n = 0; n < cap; n++) {
         for (let attempt = 0; attempt < 2; attempt++) {
+            // Create first, and judge a slot right before removing it: a launch that
+            // stalled past the lock's 10 s must not delete one taken meanwhile.
             try {
                 const fd = openSync(slotPath(n), "wx");
                 writeFileSync(fd, jobId);
@@ -406,33 +428,11 @@ function reserveSlotLocked(jobId, cap, now) {
                 return n;
             }
             catch {
-                let holder = "";
-                try {
-                    holder = readFileSync(slotPath(n), "utf8").trim();
-                }
-                catch {
-                    continue; // freed between our create and read: retry
-                }
-                const record = holder ? readJob(holder) : undefined;
-                if (record) {
-                    if (ACTIVE.includes(reconcile(record, now).status))
-                        break; // genuinely busy
-                }
-                else {
-                    // No record yet: a launch in progress (the slot comes just before the
-                    // record), or one that died first. Reclaim past the grace period, timed
-                    // from the slot file: one left empty by a death mid-write has no id.
-                    let age;
-                    try {
-                        age = now - statSync(slotPath(n)).mtimeMs;
-                    }
-                    catch {
-                        continue; // freed meanwhile: retry
-                    }
-                    if (!(age > STARTING_GRACE_MS))
-                        break;
-                }
-                rmSync(slotPath(n), { force: true });
+                const busy = slotBusy(n, now);
+                if (busy)
+                    break;
+                if (busy === false)
+                    rmSync(slotPath(n), { force: true }); // a missing one is only retried
             }
         }
     }

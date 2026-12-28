@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.12] - 2026-12-27
+
+### Fixed
+- Parallel `grunt` and `reviewer` calls no longer all go to Codex just because its meter is still under 80%. The meter shows only what is already spent, so three reviews launched at 67% used up the limit and all failed. Each intercepted call or background `dispatch` running on Codex now counts as 10 more points of the 5-hour limit, in the 80% check and in a `grunt`'s comparison with Claude. At 67%, two reviews can run and a third stays on Claude. The `dispatch` tool's routing is unchanged.
+- The plugin and marketplace descriptions said work goes to the subscription with more headroom. They now say it moves off one as that one nears its limit.
+
 ## [0.3.11] - 2026-12-27
 
 ### Fixed

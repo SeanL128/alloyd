@@ -77,6 +77,42 @@ test("decideIntercept: a custom intercept map and cap apply", () => {
   assert.ok("stay" in decideIntercept(cfg, { ...GRUNT, subagentType: "worker" }, usage(70, 20), 1));
 });
 
+test("decideIntercept: each running Codex job counts as 10 points toward 80%", () => {
+  for (const [codex, jobs] of [[0, 3], [59, 3], [60, 2], [69, 2], [70, 1], [79, 1], [79.9, 1], [80, 0]] as const) {
+    for (let running = 0; running < 4; running++) {
+      const decision = decideIntercept(CONFIG, REVIEWER, usage(10, codex), running);
+      assert.equal("route" in decision, running < jobs, `codex ${codex}%, ${running} running`);
+      if ("route" in decision) assert.equal(decision.maxJobs, jobs, `maxJobs at ${codex}%`);
+    }
+  }
+  assert.deepEqual(decideIntercept(CONFIG, REVIEWER, usage(46, 67), 2), { stay: "Codex is hot (67% + 2 running jobs = 87%)" });
+});
+
+test("decideIntercept: running jobs count on the 5-hour limit, not the weekly one", () => {
+  const both = (five: number, week: number) => {
+    const u = usage(10, five);
+    u.codex.windows = [{ ...u.codex.windows[0]!, minutes: 300 }, { usedPercent: week, resetsAt: Date.now() / 1000 + 400_000, minutes: 10080 }];
+    return u;
+  };
+  const weekly = decideIntercept(CONFIG, REVIEWER, both(5, 72), 2);
+  assert.ok("route" in weekly && weekly.maxJobs === 3, JSON.stringify(weekly));
+  assert.equal(weekly.reason, "claude 10% vs codex 72%");
+  assert.deepEqual(decideIntercept(CONFIG, REVIEWER, both(65, 72), 2), { stay: "Codex is hot (65% + 2 running jobs = 85%)" });
+  assert.deepEqual(decideIntercept(CONFIG, REVIEWER, both(5, 81), 1), { stay: "Codex is hot (81%)" });
+});
+
+test("decideIntercept: running jobs also count when a grunt compares Codex with Claude", () => {
+  const first = decideIntercept(CONFIG, GRUNT, usage(46, 40), 0);
+  assert.ok("route" in first && first.maxJobs === 1, JSON.stringify(first));
+  assert.deepEqual(decideIntercept(CONFIG, GRUNT, usage(46, 40), 1), { stay: "Claude has as much headroom (claude 46% vs codex 40% + 1 running job = 50%)" });
+  assert.deepEqual(decideIntercept(CONFIG, GRUNT, usage(50, 40), 1), { stay: "Claude has as much headroom (claude 50% vs codex 40% + 1 running job = 50%)" });
+  assert.ok("route" in decideIntercept(CONFIG, GRUNT, usage(51, 40), 1));
+  const tie = decideIntercept(CONFIG, GRUNT, usage(69.9, 49.9), 0); // 49.9 + 2 jobs is exactly 69.9
+  assert.ok("route" in tie && tie.maxJobs === 2, JSON.stringify(tie));
+  // Claude unknown: only the 80% check applies.
+  assert.ok("route" in decideIntercept(CONFIG, GRUNT, usage(null, 60), 1));
+});
+
 const dir = mkdtempSync(join(tmpdir(), "alloyd-agents-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -134,6 +170,27 @@ test("launchAgentJob launches on a fresh alloyd home, under the hook's id", (t) 
     assert.equal(record?.status, "starting");
     assert.equal(record?.pid, process.pid, "the launcher holds the record until the runner takes it");
     assert.ok(record?.pidStart && record.launchedAt && record.specFile);
+  });
+});
+
+// 2026-12-27: three reviews launched within a minute at 67% took Codex to its limit, and all failed.
+test("launchAgentJob keeps the third parallel review on Claude at 67%", (t) => {
+  if (!verifyVendor("codex").ok) return t.skip("codex not installed here");
+  withLaunchHome((_, repo) => {
+    const launch = () => launchAgentJob({ ...REVIEWER, cwd: repo, session: "s1" }, { usage: usage(46, 67), spawnRunner: () => undefined });
+    assert.ok("launched" in launch());
+    assert.ok("launched" in launch());
+    assert.deepEqual(launch(), { stay: "Codex is hot (67% + 2 running jobs = 87%)" });
+  });
+});
+
+test("launchAgentJob: a slot taken by a launch with no record yet counts too", (t) => {
+  if (!verifyVendor("codex").ok) return t.skip("codex not installed here");
+  withLaunchHome((root, repo) => {
+    mkdirSync(join(root, "home", "slots"), { recursive: true });
+    writeFileSync(join(root, "home", "slots", "2"), "mxf0at5g-racer1");
+    const out = launchAgentJob({ ...REVIEWER, cwd: repo, session: "s1" }, { usage: usage(46, 75), spawnRunner: () => assert.fail("must not launch") });
+    assert.deepEqual(out, { stay: "another launch took the last Codex slot (1 at most now)" });
   });
 });
 

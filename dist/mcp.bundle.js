@@ -31326,10 +31326,22 @@ function withSlotLock(fn) {
     rmSync(lock, { recursive: true, force: true });
   }
 }
-function reserveSlot(jobId, cap, now = Date.now()) {
-  return withSlotLock(() => reserveSlotLocked(jobId, cap, now));
+function reserveSlot(jobId, cap, limit = cap, now = Date.now()) {
+  return withSlotLock(() => reserveSlotLocked(jobId, cap, limit, now));
 }
-function reserveSlotLocked(jobId, cap, now) {
+function slotBusy(n, now) {
+  try {
+    const holder = readFileSync(slotPath(n), "utf8").trim();
+    const record2 = holder ? readJob(holder) : void 0;
+    if (record2) return ACTIVE.includes(reconcile(record2, now).status);
+    return !(now - statSync(slotPath(n)).mtimeMs > STARTING_GRACE_MS);
+  } catch (error51) {
+    return error51.code === "ENOENT" ? void 0 : true;
+  }
+}
+function reserveSlotLocked(jobId, cap, limit, now) {
+  const taken = readdirSync(join(alloydHome(), "slots")).filter((name) => /^\d+$/.test(name));
+  if (taken.filter((name) => slotBusy(Number(name), now)).length >= limit) return void 0;
   for (let n = 0; n < cap; n++) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -31338,25 +31350,9 @@ function reserveSlotLocked(jobId, cap, now) {
         closeSync(fd);
         return n;
       } catch {
-        let holder = "";
-        try {
-          holder = readFileSync(slotPath(n), "utf8").trim();
-        } catch {
-          continue;
-        }
-        const record2 = holder ? readJob(holder) : void 0;
-        if (record2) {
-          if (ACTIVE.includes(reconcile(record2, now).status)) break;
-        } else {
-          let age;
-          try {
-            age = now - statSync(slotPath(n)).mtimeMs;
-          } catch {
-            continue;
-          }
-          if (!(age > STARTING_GRACE_MS)) break;
-        }
-        rmSync(slotPath(n), { force: true });
+        const busy = slotBusy(n, now);
+        if (busy) break;
+        if (busy === false) rmSync(slotPath(n), { force: true });
       }
     }
   }
@@ -31508,7 +31504,11 @@ function parseCodexUsage(jsonl) {
     const windows = [];
     for (const w of [rl.primary, rl.secondary]) {
       if (w && typeof w.used_percent === "number") {
-        windows.push({ usedPercent: w.used_percent, resetsAt: normalizeResetsAt(w.resets_at) });
+        windows.push({
+          usedPercent: w.used_percent,
+          resetsAt: normalizeResetsAt(w.resets_at),
+          ...typeof w.window_minutes === "number" ? { minutes: w.window_minutes } : {}
+        });
       }
     }
     if (windows.length === 0) continue;
@@ -31791,7 +31791,7 @@ function carryForward(usage, now) {
 function rollResets(usage, now) {
   const past = (w) => w.resetsAt > 0 && now >= w.resetsAt;
   if (!usage.windows.some(past) || usage.windows.some((w) => !(w.resetsAt > 0))) return usage;
-  return { ...usage, windows: usage.windows.map((w) => past(w) ? { usedPercent: 0, resetsAt: 0 } : w), stale: false, carried: true };
+  return { ...usage, windows: usage.windows.map((w) => past(w) ? { ...w, usedPercent: 0, resetsAt: 0 } : w), stale: false, carried: true };
 }
 function readClaude(now) {
   try {

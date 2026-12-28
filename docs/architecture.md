@@ -171,6 +171,14 @@ job that still needs attention, the 5 newest finished, and a count of the rest).
   `rate_limits` (`primary.used_percent`, `window_minutes`, `resets_at`,
   `plan_type`). Router takes the newest reading in the 20 most recently
   changed files, skipping readings with no numbers (a refused turn ends with one).
+- **Running jobs:** a meter shows only what is already spent, so interception adds
+  10 points to Codex's 5-hour reading per running Codex job (44 non-overlapping runs
+  measured 4-16, median 7) in the 80% check and the grunt comparison. The weekly
+  reading is used as is. Launches that race are held to the same limit by the slot
+  lock. Not counted: a foreground `dispatch` (it has no job record), and Codex runs
+  outside alloyd or on another machine. A background `dispatch` started while every
+  slot is taken has a record but no slot, so only the first check sees it. Explicit
+  `dispatch` routing does not add the points.
 - **Codex refusal:** a turn refused with `usage_limit_exceeded` later than that
   reading counts as 100% until the time in Codex's message, else the next known
   reset within 5 hours, else for an hour. A newer reading ends it early. A limit on

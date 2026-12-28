@@ -41,7 +41,7 @@ export function rollResets(usage, now) {
     const past = (w) => w.resetsAt > 0 && now >= w.resetsAt;
     if (!usage.windows.some(past) || usage.windows.some((w) => !(w.resetsAt > 0)))
         return usage;
-    return { ...usage, windows: usage.windows.map((w) => (past(w) ? { usedPercent: 0, resetsAt: 0 } : w)), stale: false, carried: true };
+    return { ...usage, windows: usage.windows.map((w) => (past(w) ? { ...w, usedPercent: 0, resetsAt: 0 } : w)), stale: false, carried: true };
 }
 function readClaude(now) {
     try {
